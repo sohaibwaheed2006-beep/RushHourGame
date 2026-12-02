@@ -38,16 +38,18 @@
 ;   Rules   : a car drives straight on, but turns at random 1 time in 6.
 ;             When the way ahead is blocked it tries a random new direction,
 ;             up to 4 times. Boxed in: it waits for the next move.
+;   Note    : car i is npcX[i], npcY[i], npcDir[i] (parallel arrays of
+;             bytes), so the same index SI works for all three.
 ; ------------------------------------------------------------------------------
 MoveTraffic proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
     push si
     xor si, si              ; SI = car number i
 mt_car:
-    mov al, npcCount
+    mov al, npcCount        ; AX = number of cars (a byte, so AH = 0)
     mov ah, 0
     cmp si, ax
     jae mt_done             ; all cars moved
@@ -56,26 +58,26 @@ mt_car:
     mov bx, TURN_CHANCE     ; Random(6) = 0 -> 1 chance in 6
     call Random
     cmp ax, 0
-    jne mt_tryAll
+    jne mt_tryAll           ; 5 times in 6: keep the direction
     mov bx, 4               ; new random direction 0..3
     call Random
     mov npcDir[si], al
 
     ; ---- find an open way (up to 4 tries) ----
 mt_tryAll:
-    mov cx, 4
+    mov cx, 4               ; CX = number of tries
 mt_try:
-    mov bl, npcX[si]
+    mov bl, npcX[si]        ; BL,BH = where car SI is now
     mov bh, npcY[si]
-    mov al, npcDir[si]
+    mov al, npcDir[si]      ; AL = the way it is facing
     call StepPos            ; BL,BH = the cell ahead
-    call IsOccupied
+    call IsOccupied         ; AL = what is there
     cmp al, C_FREE
     je mt_move              ; free road: go
     mov bx, 4               ; blocked: try another direction
     call Random
     mov npcDir[si], al
-    loop mt_try
+    loop mt_try             ; CX - 1, try again while CX > 0
     jmp mt_next             ; boxed in - wait for the next move
 
     ; ---- move the car and repaint both cells ----
@@ -85,13 +87,13 @@ mt_move:
     mov npcX[si], bl        ; new position
     mov npcY[si], bh
     call RedrawCell         ; the car at its new cell
-    mov bx, dx
+    mov bx, dx              ; BL,BH = the old position
     call RedrawCell         ; repaint the cell it left
 mt_next:
-    inc si
+    inc si                  ; the next car
     jmp mt_car
 mt_done:
-    pop si
+    pop si                  ; restore in reverse order
     pop dx
     pop cx
     pop bx
@@ -107,20 +109,20 @@ MoveTraffic endp
 ;   Calls   : FindFreeCell, Random
 ; ------------------------------------------------------------------------------
 AddCar proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push si
     call FindFreeCell       ; BL,BH = a free cell
     mov al, npcCount        ; SI = npcCount = number of the new car
     mov ah, 0
     mov si, ax
-    mov npcX[si], bl
+    mov npcX[si], bl        ; store its position in the arrays
     mov npcY[si], bh
     mov bx, 4               ; a random direction 0..3
     call Random
     mov npcDir[si], al
-    inc npcCount
-    pop si
+    inc npcCount            ; one car more
+    pop si                  ; restore in reverse order
     pop bx
     pop ax
     ret
@@ -134,7 +136,7 @@ AddCar endp
 ;   Calls   : FindFreeCell
 ; ------------------------------------------------------------------------------
 SpawnPassenger proc
-    push bx
+    push bx                 ; save the registers we use
     push si
     xor si, si              ; SI = slot number 0..2
 sp_find:
@@ -142,15 +144,15 @@ sp_find:
     jae sp_done             ; everybody is already waiting
     cmp paOn[si], 0
     je sp_found             ; an empty slot
-    inc si
+    inc si                  ; look at the next slot
     jmp sp_find
 sp_found:
     call FindFreeCell       ; BL,BH = where the passenger stands
-    mov paX[si], bl
+    mov paX[si], bl         ; store the position ...
     mov paY[si], bh
-    mov paOn[si], 1
+    mov paOn[si], 1         ; ... and mark the slot as used
 sp_done:
-    pop si
+    pop si                  ; restore in reverse order
     pop bx
     ret
 SpawnPassenger endp
@@ -163,10 +165,10 @@ SpawnPassenger endp
 ;   Calls   : FindFreeCell, CellIndex
 ; ------------------------------------------------------------------------------
 PlaceBonus proc
-    push si
+    push si                 ; SI is used for the index
     call FindFreeCell       ; BL,BH = a free cell
     call CellIndex          ; SI = its index in the map
-    mov cityMap[si], C_BONUS
+    mov cityMap[si], C_BONUS    ; the $ IS stored in the map (it does not move)
     pop si
     ret
 PlaceBonus endp
@@ -182,10 +184,10 @@ PlaceBonus endp
 ;             the other cab and its target. Otherwise: try another one.
 ; ------------------------------------------------------------------------------
 FindFreeCell proc
-    push ax
+    push ax                 ; save the registers we use
     push dx
 ffc_try:
-    mov bx, MAP_W
+    mov bx, MAP_W           ; Random(20)
     call Random
     mov dl, al              ; DL = random x 0..19
     mov bx, MAP_H
@@ -193,7 +195,7 @@ ffc_try:
     mov dh, al              ; DH = random y 0..19
     mov bx, dx              ; BL = x, BH = y
     cmp spawnNoEdge, 0
-    je ffc_check
+    je ffc_check            ; edges allowed: skip the edge test
     cmp bl, 0               ; not on an edge road?
     je ffc_try
     cmp bl, MAP_W - 1
@@ -203,7 +205,7 @@ ffc_try:
     cmp bh, MAP_H - 1
     je ffc_try
 ffc_check:
-    call IsOccupied
+    call IsOccupied         ; AL = what is in that cell
     cmp al, C_FREE
     jne ffc_try             ; something is there
     cmp carrying, 0         ; never on top of the current target
@@ -211,14 +213,14 @@ ffc_check:
     cmp bl, dstX
     jne ffc_dist
     cmp bh, dstY
-    je ffc_try
+    je ffc_try              ; that is the target: try again
 ffc_dist:
-    call DistToTaxi
+    call DistToTaxi         ; AX = distance from the cab
     cmp ax, SAFE_DIST
     jb ffc_try              ; too close to the cab
     call NearOther          ; duel: keep away from the other cab and its target
     jc ffc_try              ; CF = 1: too close
-    pop dx
+    pop dx                  ; found one: restore and return BL,BH
     pop ax
     ret
 FindFreeCell endp
@@ -236,9 +238,11 @@ FindFreeCell endp
 ;             5. a traffic car       -> C_CAR
 ;             6. a waiting passenger -> C_PERSON
 ;             7. nothing             -> C_FREE
+;   Note    : this is the COLLISION DETECTION of the game. Every move of a
+;             cab or a car asks IsOccupied first.
 ; ------------------------------------------------------------------------------
 IsOccupied proc
-    push cx
+    push cx                 ; save the registers we use
     push si
 
     ; ---- 1. outside the city? ----
@@ -249,7 +253,7 @@ IsOccupied proc
 
     ; ---- 2. the map tile ----
     call CellIndex          ; SI = y * 20 + x
-    mov al, cityMap[si]
+    mov al, cityMap[si]     ; AL = the tile code in that cell
     cmp al, C_FREE
     jne io_done             ; building, tree, bonus or fuel
 
@@ -258,42 +262,42 @@ IsOccupied proc
     jne io_other
     cmp bh, taxiY
     jne io_other
-    mov al, C_TAXI
+    mov al, C_TAXI          ; the active cab is standing there
     jmp io_done
 
     ; ---- 4. duel: the other cab is in the way like a car ----
 io_other:
     cmp numPlayers, 2
-    jne io_cars
+    jne io_cars             ; single player: there is no other cab
     call OtherSlot          ; SI = the other player's save slot
-    cmp bl, [si+PO_X]
+    cmp bl, [si+PO_X]       ; base + displacement: field PO_X of that block
     jne io_cars
     cmp bh, [si+PO_Y]
     jne io_cars
-    mov al, C_CAR
+    mov al, C_CAR           ; the other cab blocks like a car
     jmp io_done
 
     ; ---- 5. traffic cars ----
 io_cars:
     mov cl, npcCount        ; CX = number of cars
     mov ch, 0
-    xor si, si
+    xor si, si              ; SI = car number 0
     jcxz io_people          ; no cars: skip the loop (JCXZ = jump if CX = 0)
 io_carLoop:
     cmp bl, npcX[si]
     jne io_carNext
     cmp bh, npcY[si]
     jne io_carNext
-    mov al, C_CAR
+    mov al, C_CAR           ; car SI is in that cell
     jmp io_done
 io_carNext:
-    inc si
+    inc si                  ; the next car
     loop io_carLoop
 
     ; ---- 6. waiting passengers ----
 io_people:
-    xor si, si
-    mov cx, PASS_MAX
+    xor si, si              ; SI = passenger slot 0
+    mov cx, PASS_MAX        ; 3 slots to check
 io_paLoop:
     cmp paOn[si], 0
     je io_paNext            ; empty slot
@@ -301,19 +305,19 @@ io_paLoop:
     jne io_paNext
     cmp bh, paY[si]
     jne io_paNext
-    mov al, C_PERSON
+    mov al, C_PERSON        ; a passenger stands there
     jmp io_done
 io_paNext:
-    inc si
+    inc si                  ; the next slot
     loop io_paLoop
 
     ; ---- 7. nothing there ----
     mov al, C_FREE
     jmp io_done
 io_wall:
-    mov al, C_WALL
+    mov al, C_WALL          ; outside the city counts as a wall
 io_done:
-    pop si
+    pop si                  ; restore in reverse order
     pop cx
     ret
 IsOccupied endp
@@ -323,15 +327,18 @@ IsOccupied endp
 ;   Purpose : position in the 2D map -> index in the 1D array cityMap
 ;   Input   : BL = x, BH = y
 ;   Output  : SI = y * 20 + x
+;   Note    : MUL AH (an 8-bit MUL) multiplies AL by AH and puts the 16-bit
+;             result in AX. The biggest result is 19 * 20 = 380, which does
+;             not fit in one byte, so we need the whole AX.
 ; ------------------------------------------------------------------------------
 CellIndex proc
-    push ax
-    mov al, bh
-    mov ah, MAP_W
+    push ax                 ; AX is used for the calculation
+    mov al, bh              ; AL = y
+    mov ah, MAP_W           ; AH = 20
     mul ah                  ; AX = AL * AH = y * 20
     add al, bl              ; AX = AX + x  (16-bit add done in two parts:
     adc ah, 0               ;   ADC adds the carry of the low byte to AH)
-    mov si, ax
+    mov si, ax              ; SI = the index
     pop ax
     ret
 CellIndex endp
@@ -342,15 +349,17 @@ CellIndex endp
 ;   Input   : BL,BH = position, AL = direction
 ;   Output  : BL,BH = position one step further
 ;             (x + dirDX[dir], y + dirDY[dir]; may leave the city)
+;   Note    : a LOOK-UP TABLE replaces 4 IF's. dirDX = 0, 1, 0, -1 and
+;             dirDY = -1, 0, 1, 0 for up, right, down, left.
 ; ------------------------------------------------------------------------------
 StepPos proc
-    push ax
+    push ax                 ; save the registers we use
     push si
     mov ah, 0               ; SI = direction = index into the tables
     mov si, ax
     add bl, dirDX[si]       ; x = x + dirDX[dir]   (-1, 0 or +1)
     add bh, dirDY[si]       ; y = y + dirDY[dir]
-    pop si
+    pop si                  ; restore in reverse order
     pop ax
     ret
 StepPos endp
@@ -360,9 +369,11 @@ StepPos endp
 ;   Purpose : how many steps a cell is away from the active cab
 ;   Input   : BL = x, BH = y
 ;   Output  : AX = |x - taxiX| + |y - taxiY|
+;   Note    : |a - b| without IF/ELSE: subtract; if it borrowed (CF = 1) the
+;             result is negative, and NEG turns it positive.
 ; ------------------------------------------------------------------------------
 DistToTaxi proc
-    push cx
+    push cx                 ; CL is used for dy
     mov al, bl
     sub al, taxiX           ; AL = x - taxiX
     jnc dt_x                ; no borrow: already positive
@@ -370,11 +381,11 @@ DistToTaxi proc
 dt_x:
     mov cl, bh
     sub cl, taxiY           ; CL = y - taxiY
-    jnc dt_y
-    neg cl
+    jnc dt_y                ; no borrow: already positive
+    neg cl                  ; negative: make it positive
 dt_y:
     add al, cl              ; AX = |dx| + |dy|
-    mov ah, 0
+    mov ah, 0               ; the result is a byte: clear the high half
     pop cx
     ret
 DistToTaxi endp

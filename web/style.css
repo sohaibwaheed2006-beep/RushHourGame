@@ -59,6 +59,16 @@ h1 {
   width: 100%;
 }
 #dos { position: absolute; inset: 0; }
+
+/* js-dos settings panel: keep only what this keyboard game needs.
+   js-dos 8.5.3 always lists the same 12 rows in this order:
+     1 Pause            5 Mirror controls   9 Special keys
+     2 System cursor    6 Mouse sensitivity 10 Aspect
+     3 Capture mouse    7 Scale controls    11 Image rendering
+     4 Mobile controls  8 Volume            12 Theme
+   We keep 1 (Pause) and 8 (Volume) and hide the rest. */
+.settings-frame > :not(:nth-child(1)):not(:nth-child(8)) { display: none !important; }
+.settings-frame > :nth-child(8) { margin-top: 1rem; }
 .hint { text-align: center; color: var(--muted); font-size: 13px; margin: 12px 0 0; }
 
 /* ---- info cards ---- */

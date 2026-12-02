@@ -61,7 +61,8 @@
 ;     Clock / seconds ............ gameloop.inc UpdateClock   (INT 21h, AH = 2Ch)
 ;     Delay between frames ....... gameloop.inc FrameDelay    (INT 15h, AH = 86h)
 ;     Random numbers ............. utils.inc    SeedRandom, Random
-;     Sound (PC speaker, ports) .. utils.inc    PlayTone      (ports 42h, 43h, 61h)
+;     Sound (PC speaker, ports) .. utils.inc    PlayTone, PlayNote (ports 42h, 43h, 61h)
+;     Sound effects (LODSW) ...... utils.inc    PlayTune      (tune tables in data.inc)
 ;     File handling .............. scores.inc   LoadScores, SaveScores (INT 21h)
 ;     Sorting (sorted insert) .... scores.inc   InsertScore
 ;     2D array (the map) ......... world.inc    CellIndex     (y * 20 + x)
@@ -132,35 +133,35 @@ main proc
     ; ---- 3. main menu: one pass of the loop per choice ----
 mm_loop:
     mov al, 0               ; menus always work with player 1
-    call SelectPlayer
+    call SelectPlayer       ; (after a duel, player 2 may still be active)
     call MainMenu           ; AL = key pressed
     cmp al, '1'             ; [1] single player
-    jne mm_not1
+    jne mm_not1             ; not this key: test the next one
     mov numPlayers, 1
-    call NewGameSetup
-    call PlaySession
-    jmp mm_loop
+    call NewGameSetup       ; name, cab and game mode
+    call PlaySession        ; play until the player wants the menu again
+    jmp mm_loop             ; back to the main menu
 mm_not1:
     cmp al, '2'             ; [2] two-player duel
     jne mm_not2
     mov numPlayers, 2
-    call DuelSetup
-    call PlaySession
+    call DuelSetup          ; the names of both players
+    call PlaySession        ; play until the players want the menu again
     jmp mm_loop
 mm_not2:
     cmp al, '3'             ; [3] hall of fame
     jne mm_not3
-    call ShowLeaderboard
+    call ShowLeaderboard    ; the top 10, back after any key
     jmp mm_loop
 mm_not3:
     cmp al, '4'             ; [4] change the difficulty
     jne mm_not4
-    call CycleDifficulty
-    jmp mm_loop
+    call CycleDifficulty    ; easy -> medium -> hard -> easy
+    jmp mm_loop             ; the menu shows the new difficulty
 mm_not4:
     cmp al, '5'             ; [5] how to play
     jne mm_not5
-    call ShowHelp
+    call ShowHelp           ; the help screen, back after any key
     jmp mm_loop
 mm_not5:
     cmp al, '6'             ; [6] exit - only [6] quits, a stray ESC does nothing
@@ -171,9 +172,9 @@ mm_not5:
 mm_exit:
     call RemoveGameInt      ; give INT 60h back before we leave memory
     mov ax, 0003h           ; leave a clean text screen behind
-    int 10h
+    int 10h                 ; (setting the mode again also clears the screen)
     mov ax, 4C00h           ; DOS function 4Ch: end the program, return code 0
-    int 21h
+    int 21h                 ; back to DOS - this call does not return
 main endp
 
 ; all procedures, one module (file) after the other

@@ -38,15 +38,15 @@
 ;   Rules   : only a game with at least one trip and a score above 0 counts
 ; ------------------------------------------------------------------------------
 RecordScore proc
-    mov newRank, 0
+    mov newRank, 0          ; not ranked yet
     cmp trips, 0
     je rec_done             ; no trip: does not count
     cmp score, 0
     jle rec_done            ; score 0 or below: does not count
-    call InsertScore
+    call InsertScore        ; try to put it into the table
     cmp newRank, 0
     je rec_done             ; not good enough: nothing to save
-    call SaveScores
+    call SaveScores         ; the table changed: write the file
 rec_done:
     ret
 RecordScore endp
@@ -63,21 +63,24 @@ RecordScore endp
 ;             3. move entries BX .. last one place down (from the bottom up,
 ;                so nothing is overwritten before it is copied)
 ;             4. write the new name and score at position BX
+;   Example : scores 90, 70, 40 and a new 80  ->  BX = 1 (80 > 70)
+;             40 moves to slot 3, 70 moves to slot 2, 80 goes into slot 1
+;             -> 90, 80, 70, 40   and newRank = 2
 ; ------------------------------------------------------------------------------
 InsertScore proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
     push si
     push di
-    mov newRank, 0
+    mov newRank, 0          ; not ranked yet
     mov ax, score           ; AX = the new score
 
     ; ---- 1. find the position ----
     xor bx, bx              ; BX = position we are checking
 is_find:
-    mov cl, lbCount
+    mov cl, lbCount         ; CX = entries in the table
     mov ch, 0
     cmp bx, cx
     jae is_atEnd            ; past the last entry
@@ -85,7 +88,7 @@ is_find:
     shl si, 1               ; SI = BX * 2 (scores are words)
     cmp ax, lbScores[si]
     jg is_found             ; better than this entry -> goes here (signed)
-    inc bx
+    inc bx                  ; not better: look at the next entry
     jmp is_find
 is_atEnd:
     cmp bx, LB_MAX          ; not better than anybody: only if there is room
@@ -93,11 +96,11 @@ is_atEnd:
 
     ; ---- 2. one more entry (when the table is full, the last falls off) ----
 is_found:
-    mov cl, lbCount
+    mov cl, lbCount         ; CX = entries in the table
     mov ch, 0
     cmp cx, LB_MAX
     jae is_shift            ; table full: count stays 10
-    inc lbCount
+    inc lbCount             ; one entry more
     inc cx
 
     ; ---- 3. move entries down: entry[j] = entry[j-1], j from last to BX+1 ----
@@ -108,33 +111,33 @@ is_move:
     cmp dx, bx
     jbe is_put              ; reached our position: the gap is ready
     mov si, dx              ; score[j] = score[j-1]
-    shl si, 1
-    push ax
-    mov ax, lbScores[si-2]
-    mov lbScores[si], ax
-    pop ax
+    shl si, 1               ; SI = j * 2 (word array)
+    push ax                 ; keep the new score
+    mov ax, lbScores[si-2]  ; AX = score[j-1]
+    mov lbScores[si], ax    ; -> score[j]
+    pop ax                  ; the new score again
     push ax                 ; name[j] = name[j-1]  (12 bytes with REP MOVSB)
     push cx
-    mov ax, dx
+    mov ax, dx              ; AX = j
     mov cl, NAME_LEN
     mul cl                  ; AX = j * 12
     mov di, offset lbNames
     add di, ax              ; DI = name[j]
     mov si, di
     sub si, NAME_LEN        ; SI = name[j-1]
-    mov cx, NAME_LEN
-    rep movsb
+    mov cx, NAME_LEN        ; CX = 12 bytes
+    rep movsb               ; copy the name one slot down
     pop cx
     pop ax
-    dec dx
+    dec dx                  ; j - 1: the next entry up
     jmp is_move
 
     ; ---- 4. the new entry at position BX ----
 is_put:
     mov si, bx
-    shl si, 1
+    shl si, 1               ; SI = BX * 2
     mov lbScores[si], ax    ; score[BX] = new score
-    mov ax, bx
+    mov ax, bx              ; AX = BX
     mov cl, NAME_LEN
     mul cl                  ; AX = BX * 12
     mov di, offset lbNames
@@ -142,10 +145,10 @@ is_put:
     mov si, offset playerName
     mov cx, NAME_LEN
     rep movsb               ; copy the player's name there
-    inc bx
+    inc bx                  ; position 0 is rank 1 ...
     mov newRank, bl         ; rank = position + 1
 is_done:
-    pop di
+    pop di                  ; restore in reverse order
     pop si
     pop dx
     pop cx
@@ -162,11 +165,11 @@ InsertScore endp
 ;             no file or a broken file -> an empty table (lbCount = 0).
 ; ------------------------------------------------------------------------------
 LoadScores proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
-    mov lbCount, 0
+    mov lbCount, 0          ; start with an empty table
     mov ah, 3Dh             ; DOS: open file,
     mov al, 0               ;   AL = 0: for reading only
     mov dx, offset scoreFile ;  DS:DX = file name (0-terminated)
@@ -188,7 +191,7 @@ ls_close:
     mov ah, 3Eh             ; DOS: close file (BX = handle)
     int 21h
 ls_done:
-    pop dx
+    pop dx                  ; restore in reverse order
     pop cx
     pop bx
     pop ax
@@ -202,13 +205,13 @@ LoadScores endp
 ;   Output  : none (all registers kept)
 ; ------------------------------------------------------------------------------
 SaveScores proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
     mov ah, 3Ch             ; DOS: create file (an old one is overwritten),
     mov cx, 0               ;   CX = 0: normal file attributes
-    mov dx, offset scoreFile
+    mov dx, offset scoreFile ;  DS:DX = file name
     int 21h
     jc svs_done             ; could not create it: give up quietly
     mov bx, ax              ; BX = file handle
@@ -219,7 +222,7 @@ SaveScores proc
     mov ah, 3Eh             ; DOS: close file (BX = handle)
     int 21h
 svs_done:
-    pop dx
+    pop dx                  ; restore in reverse order
     pop cx
     pop bx
     pop ax

@@ -38,16 +38,16 @@
 ;   Input   : none
 ;   Output  : AL = ASCII code of the key, AH = scan code
 ;   Calls   : ClearScreen, DrawBanner, DrawFrame, PrintStr, GetDiffName,
-;             PrintCentered, FlushKeys, WaitKey
+;             PrintCentered, FlushKeys, WaitKey, PlayTune
 ; ------------------------------------------------------------------------------
 MainMenu proc
-    push bx
+    push bx                 ; save the registers we use (AX is the result)
     push cx
     push dx
     push si
-    mov bl, A_SCREEN
+    mov bl, A_SCREEN        ; a clean screen
     call ClearScreen
-    call DrawBanner
+    call DrawBanner         ; the big title
 
     ; ---- the menu box ----
     mov dh, 10              ; corner row 10, column 22
@@ -58,26 +58,26 @@ MainMenu proc
     call DrawFrame
 
     ; ---- the 6 menu lines, rows 11..16 ----
-    mov bl, A_VALUE
-    mov cl, 0
-    mov dl, 26
+    mov bl, A_VALUE         ; menu text colour
+    mov cl, 0               ; no padding
+    mov dl, 26              ; all lines start in column 26
     mov dh, 11
-    mov si, offset mnuNew
+    mov si, offset mnuNew   ; [1] new shift
     call PrintStr
     mov dh, 12
-    mov si, offset mnuDuel
+    mov si, offset mnuDuel  ; [2] duel
     call PrintStr
     mov dh, 13
-    mov si, offset mnuFame
+    mov si, offset mnuFame  ; [3] hall of fame
     call PrintStr
     mov dh, 14
-    mov si, offset mnuDiff
+    mov si, offset mnuDiff  ; [4] difficulty
     call PrintStr
     mov dh, 15
-    mov si, offset mnuHelp
+    mov si, offset mnuHelp  ; [5] how to play
     call PrintStr
     mov dh, 16
-    mov si, offset mnuExit
+    mov si, offset mnuExit  ; [6] exit
     call PrintStr
 
     ; ---- the current difficulty next to item [4] ----
@@ -88,13 +88,13 @@ MainMenu proc
     call PrintStr
 
     ; ---- hint inside the box, credits at the bottom ----
-    mov si, offset mnuHint
+    mov si, offset mnuHint  ; "Press 1 - 6 to choose"
     mov dh, 18
     mov al, 23              ; centred inside the box (columns 23..56)
     mov ah, 34
     mov bl, A_DIM
     call PrintCentered
-    mov si, offset txtAuthor
+    mov si, offset txtAuthor    ; the credits line
     mov dh, 23
     mov al, 0               ; centred across the whole screen
     mov ah, 80
@@ -104,7 +104,9 @@ MainMenu proc
     ; ---- wait for the choice ----
     call FlushKeys          ; forget keys pressed earlier
     call WaitKey            ; AL = pressed key
-    pop si
+    mov si, offset tuneClick    ; a click (PlayTune keeps AX = the key)
+    call PlayTune
+    pop si                  ; restore in reverse order
     pop dx
     pop cx
     pop bx
@@ -120,18 +122,18 @@ MainMenu endp
 ;   Calls   : PrintStr, PrintCentered, FillChars, PutChar
 ; ------------------------------------------------------------------------------
 DrawBanner proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
     push si
 
     ; ---- 5 lines of title art from column 10 ----
-    mov bl, A_BANNER
-    mov cl, 0
+    mov bl, A_BANNER        ; title colour
+    mov cl, 0               ; no padding
     mov dl, 10
     mov dh, 1
-    mov si, offset banner1
+    mov si, offset banner1  ; one line of the big letters per row
     call PrintStr
     mov dh, 2
     mov si, offset banner2
@@ -145,9 +147,9 @@ DrawBanner proc
     mov dh, 5
     mov si, offset banner5
     call PrintStr
-    mov si, offset txtSubtitle
+    mov si, offset txtSubtitle  ; "~  C I T Y   T A X I  ~"
     mov dh, 7
-    mov al, 0
+    mov al, 0               ; centred across all 80 columns
     mov ah, 80
     mov bl, A_KEY
     call PrintCentered
@@ -156,23 +158,23 @@ DrawBanner proc
     mov dh, 8
     mov dl, 10
     mov cl, 59              ; 59 characters of road
-    mov al, BOX_HORIZ
+    mov al, BOX_HORIZ       ; a double line as the road
     mov ah, A_DIM
     call FillChars
     mov dl, 24
     mov al, taxiCh1[1]      ; the cab facing right (index 1 = DIR_RIGHT)
-    mov ah, cabAttr1
+    mov ah, cabAttr1        ; in the yellow cab's colour
     call PutChar
     inc dl
-    mov al, taxiCh2[1]
+    mov al, taxiCh2[1]      ; right half of the cab
     call PutChar
     mov dl, 50
     mov al, SYM_CAR         ; a blue traffic car
     mov ah, A_BANNER_CAR
     call PutChar
     inc dl
-    call PutChar
-    pop si
+    call PutChar            ; (a car is 2 of the same character)
+    pop si                  ; restore in reverse order
     pop dx
     pop cx
     pop bx
@@ -187,7 +189,7 @@ DrawBanner endp
 ;   Output  : none (difficulty changed)
 ; ------------------------------------------------------------------------------
 CycleDifficulty proc
-    inc difficulty
+    inc difficulty          ; the next one
     cmp difficulty, DIFF_COUNT
     jb cyd_ok               ; still 0..2: fine
     mov difficulty, 0       ; past "hard": back to "easy"
@@ -220,10 +222,10 @@ GetDiffName endp
 ;   Output  : SI = "YELLOW CAB" or "RED CAB"
 ; ------------------------------------------------------------------------------
 GetTaxiName proc
-    mov si, offset txtYellow
+    mov si, offset txtYellow    ; guess yellow ...
     cmp taxiType, CAB_YELLOW
-    je gtn_done
-    mov si, offset txtRed
+    je gtn_done             ; ... right: done
+    mov si, offset txtRed   ; else red
 gtn_done:
     ret
 GetTaxiName endp
@@ -255,16 +257,16 @@ GetModeName endp
 ;   Output  : SI = the reason text
 ; ------------------------------------------------------------------------------
 GetReasonText proc
-    mov si, offset rsnTime
+    mov si, offset rsnTime  ; "TIME IS UP!"
     cmp gameOver, END_TIME
     je grt_done
-    mov si, offset rsnCrash
+    mov si, offset rsnCrash ; "CRASHED IN ENDLESS MODE"
     cmp gameOver, END_CRASH
     je grt_done
-    mov si, offset rsnBroke
+    mov si, offset rsnBroke ; "BANKRUPT - SCORE BELOW 0"
     cmp gameOver, END_BROKE
     je grt_done
-    mov si, offset rsnFuel
+    mov si, offset rsnFuel  ; "OUT OF FUEL!"
     cmp gameOver, END_FUEL
     je grt_done
     mov si, offset rsnQuit  ; anything else = ended by the player
@@ -283,27 +285,27 @@ GetReasonText endp
 ;             3. pick the game mode   4. wait for a key to start
 ; ------------------------------------------------------------------------------
 NewGameSetup proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
     push si
-    mov bl, A_SCREEN
+    mov bl, A_SCREEN        ; a clean screen
     call ClearScreen
-    mov si, offset txtSetupBar
+    mov si, offset txtSetupBar  ; title bar text
     call DrawTitleBar
 
     ; ---- step 1 : name ----
-    mov cl, 0
+    mov cl, 0               ; no padding
     mov dh, 3
     mov dl, 4
     mov bl, A_HEAD
-    mov si, offset stp1
+    mov si, offset stp1     ; "STEP 1   Who is driving today?"
     call PrintStr
     mov dh, 5
     mov dl, 6
     mov bl, A_LABEL
-    mov si, offset stpName
+    mov si, offset stpName  ; "Type your name ..."
     call PrintStr
     mov dh, 6               ; blue input strip, 12 characters wide
     mov dl, 6
@@ -312,8 +314,8 @@ NewGameSetup proc
     mov ah, A_INPUT
     call FillChars
     mov dl, 7               ; the name is typed from column 7
-    mov bx, offset playerName
-    mov si, offset defaultName
+    mov bx, offset playerName   ; BX = where the name goes
+    mov si, offset defaultName  ; SI = "DRIVER" if nothing is typed
     call ReadName
     mov destAttr, A_DEST    ; single player target = green
 
@@ -322,21 +324,21 @@ NewGameSetup proc
     mov dh, 9
     mov dl, 4
     mov bl, A_HEAD
-    mov si, offset stp2
+    mov si, offset stp2     ; "STEP 2   Pick your cab"
     call PrintStr
     mov bl, A_VALUE
     mov dl, 6
     mov dh, 11
-    mov si, offset optCab1
+    mov si, offset optCab1  ; [1] Yellow Cab
     call PrintStr
     mov dh, 12
-    mov si, offset optCab2
+    mov si, offset optCab2  ; [2] Red Cab
     call PrintStr
     mov dh, 13
-    mov si, offset optCab3
+    mov si, offset optCab3  ; [3] Surprise me!
     call PrintStr
 ngs_cabKey:
-    call WaitKey
+    call WaitKey            ; AL = the key
     cmp al, '1'
     je ngs_yellow
     cmp al, '2'
@@ -346,19 +348,19 @@ ngs_cabKey:
     mov bx, 2               ; [3] surprise: Random gives 0 or 1
     call Random
     cmp ax, 0
-    je ngs_yellow
+    je ngs_yellow           ; 0 = yellow, 1 = red
 ngs_red:
     mov taxiType, CAB_RED
-    mov al, cabAttr2
+    mov al, cabAttr2        ; the red cab's colour
     mov taxiAttr, al
     mov dh, 12              ; the line to highlight
     mov si, offset optCab2
     jmp ngs_cabMark
 ngs_yellow:
     mov taxiType, CAB_YELLOW
-    mov al, cabAttr1
+    mov al, cabAttr1        ; the yellow cab's colour
     mov taxiAttr, al
-    mov dh, 11
+    mov dh, 11              ; the line to highlight
     mov si, offset optCab1
 ngs_cabMark:
     mov dl, 6               ; print the chosen line again, highlighted
@@ -370,21 +372,21 @@ ngs_cabMark:
     mov dh, 16
     mov dl, 4
     mov bl, A_HEAD
-    mov si, offset stp3
+    mov si, offset stp3     ; "STEP 3   Pick a game mode"
     call PrintStr
     mov bl, A_VALUE
     mov dl, 6
     mov dh, 18
-    mov si, offset optMode1
+    mov si, offset optMode1 ; [1] Career
     call PrintStr
     mov dh, 19
-    mov si, offset optMode2
+    mov si, offset optMode2 ; [2] Time Attack
     call PrintStr
     mov dh, 20
-    mov si, offset optMode3
+    mov si, offset optMode3 ; [3] Endless
     call PrintStr
 ngs_modeKey:
-    call WaitKey
+    call WaitKey            ; AL = the key
     cmp al, '1'
     jb ngs_modeKey          ; below '1' or above '3': wait again
     cmp al, '3'
@@ -395,25 +397,25 @@ ngs_modeKey:
     add dh, al
     mov si, offset optMode1
     cmp al, 1
-    jb ngs_modeMark
+    jb ngs_modeMark         ; mode 0
     mov si, offset optMode2
     je ngs_modeMark         ; flags still from "cmp al, 1"
-    mov si, offset optMode3
+    mov si, offset optMode3 ; mode 2
 ngs_modeMark:
-    mov dl, 6
+    mov dl, 6               ; print the chosen line again, highlighted
     mov bl, A_HILITE
     mov cl, 0
     call PrintStr
 
     ; ---- step 4 : ready ----
-    mov si, offset stpGo
+    mov si, offset stpGo    ; "All set! Press any key ..."
     mov dh, 23
-    mov al, 0
+    mov al, 0               ; centred across all 80 columns
     mov ah, 80
     mov bl, A_GOOD
     call PrintCentered
-    call WaitKey
-    pop si
+    call WaitKey            ; any key starts the shift
+    pop si                  ; restore in reverse order
     pop dx
     pop cx
     pop bx
@@ -432,27 +434,27 @@ NewGameSetup endp
 ;             PrintLines, PrintCentered, WaitKey
 ; ------------------------------------------------------------------------------
 DuelSetup proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
     push si
-    mov bl, A_SCREEN
+    mov bl, A_SCREEN        ; a clean screen
     call ClearScreen
-    mov si, offset txtDuelBar
+    mov si, offset txtDuelBar   ; title bar text
     call DrawTitleBar
 
     ; ---- player 1: name into playerName ----
-    mov cl, 0
+    mov cl, 0               ; no padding
     mov dh, 3
     mov dl, 4
-    mov bl, A_HEAD
-    mov si, offset stpP1
+    mov bl, A_HEAD          ; in yellow
+    mov si, offset stpP1    ; "PLAYER 1   drives the YELLOW cab"
     call PrintStr
     mov dh, 5
     mov dl, 6
     mov bl, A_LABEL
-    mov si, offset stpName2
+    mov si, offset stpName2 ; "Type a name ..."
     call PrintStr
     mov dh, 6               ; blue input strip
     mov dl, 6
@@ -460,22 +462,22 @@ DuelSetup proc
     mov al, ' '
     mov ah, A_INPUT
     call FillChars
-    mov dl, 7
-    mov bx, offset playerName
-    mov si, offset defaultP1
+    mov dl, 7               ; typed from column 7
+    mov bx, offset playerName   ; BX = where the name goes
+    mov si, offset defaultP1    ; SI = "PLAYER 1" if nothing is typed
     call ReadName
 
     ; ---- player 2: name into name2 ----
     mov cl, 0
     mov dh, 9
     mov dl, 4
-    mov bl, A_WARN
-    mov si, offset stpP2
+    mov bl, A_WARN          ; in red
+    mov si, offset stpP2    ; "PLAYER 2   drives the RED cab"
     call PrintStr
     mov dh, 11
     mov dl, 6
     mov bl, A_LABEL
-    mov si, offset stpName2
+    mov si, offset stpName2 ; "Type a name ..."
     call PrintStr
     mov dh, 12              ; blue input strip
     mov dl, 6
@@ -484,17 +486,17 @@ DuelSetup proc
     mov ah, A_INPUT
     call FillChars
     mov dl, 7
-    mov bx, offset name2
-    mov si, offset defaultP2
+    mov bx, offset name2        ; BX = where the name goes
+    mov si, offset defaultP2    ; SI = "PLAYER 2" if nothing is typed
     call ReadName
 
     ; ---- rules of the duel ----
-    mov si, offset duelInfo
+    mov si, offset duelInfo ; a block of lines (PrintLines)
     mov dh, 15
     mov dl, 4
     mov bl, A_LABEL
     call PrintLines
-    mov si, offset stpDuelGo
+    mov si, offset stpDuelGo    ; "Ready? Press any key ..."
     mov dh, 23
     mov al, 0
     mov ah, 80
@@ -504,11 +506,11 @@ DuelSetup proc
     ; ---- fixed cabs: player 1 yellow (here), player 2 red (in ResetGame) ----
     mov gameMode, MODE_DUEL
     mov taxiType, CAB_YELLOW
-    mov al, cabAttr1
+    mov al, cabAttr1        ; the yellow cab's colour
     mov taxiAttr, al
-    mov destAttr, A_DEST_P1
-    call WaitKey
-    pop si
+    mov destAttr, A_DEST_P1 ; player 1's target colour
+    call WaitKey            ; any key starts the duel
+    pop si                  ; restore in reverse order
     pop dx
     pop cx
     pop bx
@@ -532,7 +534,7 @@ DuelSetup endp
 ;             3. nothing typed -> copy the default name and show it
 ; ------------------------------------------------------------------------------
 ReadName proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
@@ -541,59 +543,59 @@ ReadName proc
     mov di, si              ; DI = default name (SI is needed as index)
 
     ; ---- 1. wipe the old name ----
-    xor si, si
+    xor si, si              ; SI = 0
 rn_clear:
     mov byte ptr [bx+si], 0 ; buffer[si] = 0
     inc si
     cmp si, NAME_LEN
-    jb rn_clear
+    jb rn_clear             ; all NAME_LEN bytes
 
     ; ---- 2. typing loop ----
     xor cx, cx              ; CX = letters typed so far
 rn_cursor:
-    push dx
+    push dx                 ; keep the start position
     add dl, cl              ; column after the last letter
     mov al, '_'
     mov ah, A_INPUT
     call PutChar            ; draw the cursor there
     pop dx
 rn_key:
-    call WaitKey
+    call WaitKey            ; AL = the key
     cmp al, K_ENTER
-    je rn_enter
+    je rn_enter             ; ENTER: finished
     cmp al, K_BKSP
-    je rn_back
+    je rn_back              ; BACKSPACE: delete a letter
     cmp al, ' '
     jb rn_key               ; ignore other control keys (below ' ')
     cmp al, '~'
     ja rn_key               ; ignore keys above '~'
     cmp cx, NAME_CHARS
     jae rn_key              ; the name is full
-    mov si, cx
+    mov si, cx              ; SI = letter number
     mov [bx+si], al         ; buffer[letter number] = the letter
     push dx
-    add dl, cl
+    add dl, cl              ; column of this letter
     mov ah, A_INPUT
     call PutChar            ; echo the letter (over the cursor)
     pop dx
-    inc cx
+    inc cx                  ; one letter more
     jmp rn_cursor
 rn_back:
     cmp cx, 0
     je rn_key               ; nothing to delete
     push dx
-    add dl, cl
+    add dl, cl              ; column of the cursor
     mov al, ' '
     mov ah, A_INPUT
     call PutChar            ; remove the cursor
     pop dx
-    dec cx
+    dec cx                  ; one letter less
     mov si, cx
     mov byte ptr [bx+si], 0 ; remove the last letter from the buffer
-    jmp rn_cursor
+    jmp rn_cursor           ; the cursor moves back one place
 rn_enter:
     push dx
-    add dl, cl
+    add dl, cl              ; column of the cursor
     mov al, ' '
     mov ah, A_INPUT
     call PutChar            ; remove the cursor
@@ -602,7 +604,7 @@ rn_enter:
     jne rn_done             ; something was typed: finished
 
     ; ---- 3. nothing typed -> copy the default name ----
-    xor si, si
+    xor si, si              ; SI = 0
 rn_default:
     mov al, [di]            ; one character of the default name ...
     mov [bx+si], al         ; ... into the buffer
@@ -615,7 +617,7 @@ rn_default:
     mov cl, 0
     call PrintStr
 rn_done:
-    pop di
+    pop di                  ; restore in reverse order
     pop si
     pop dx
     pop cx
@@ -636,18 +638,18 @@ ReadName endp
 ;             score = lbScores + i * 2    (one word per score)
 ; ------------------------------------------------------------------------------
 ShowLeaderboard proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
     push si
     push di
-    mov bl, A_SCREEN
+    mov bl, A_SCREEN        ; a clean screen
     call ClearScreen
-    call DrawBanner
-    mov si, offset txtFameTitle
+    call DrawBanner         ; the big title
+    mov si, offset txtFameTitle ; "*  H A L L   O F   F A M E  *"
     mov dh, 10
-    mov al, 0
+    mov al, 0               ; centred across all 80 columns
     mov ah, 80
     mov bl, A_HEAD
     call PrintCentered
@@ -661,13 +663,13 @@ ShowLeaderboard proc
     mov dl, 24
     mov bl, A_KEY
     mov cl, 0
-    mov si, offset txtFameHead
+    mov si, offset txtFameHead  ; "RANK   DRIVER          SCORE"
     call PrintStr
     cmp lbCount, 0
-    jne slb_list
+    jne slb_list            ; there are entries: list them
     mov si, offset txtFameEmpty ; empty table: one line of text
     mov dh, 16
-    mov al, 21
+    mov al, 21              ; centred inside the box
     mov ah, 38
     mov bl, A_DIM
     call PrintCentered
@@ -677,7 +679,7 @@ ShowLeaderboard proc
 slb_list:
     xor di, di              ; DI = entry number i
 slb_row:
-    mov ax, di
+    mov ax, di              ; AL = i
     cmp al, lbCount
     jae slb_wait            ; all entries shown
     mov dh, 13              ; screen row = 13 + i
@@ -692,13 +694,13 @@ slb_row:
 slb_draw:
     inc ax                  ; rank = i + 1
     mov dl, 25
-    mov cl, 3
+    mov cl, 3               ; 3 characters wide
     call PrintNum
     mov ax, di              ; name = lbNames + i * 12
     mov cl, NAME_LEN
     mul cl                  ; AX = AL * CL
     mov si, offset lbNames
-    add si, ax
+    add si, ax              ; SI = address of name i
     mov dl, 31
     mov cl, 0
     call PrintStr
@@ -706,22 +708,22 @@ slb_draw:
     shl si, 1               ; * 2 because every score is a word
     mov ax, lbScores[si]
     mov dl, 47
-    mov cl, 6
+    mov cl, 6               ; 6 characters wide
     call PrintNum
-    inc di
+    inc di                  ; the next entry
     jmp slb_row
 
     ; ---- wait for a key ----
 slb_wait:
-    mov si, offset txtAnyKey
+    mov si, offset txtAnyKey    ; "Press any key to go back"
     mov dh, 24
     mov al, 0
     mov ah, 80
     mov bl, A_DIM
     call PrintCentered
-    call FlushKeys
-    call WaitKey
-    pop di
+    call FlushKeys          ; forget keys pressed earlier
+    call WaitKey            ; any key: back to the menu
+    pop di                  ; restore in reverse order
     pop si
     pop dx
     pop cx
@@ -739,28 +741,28 @@ ShowLeaderboard endp
 ;             FlushKeys, WaitKey
 ; ------------------------------------------------------------------------------
 ShowHelp proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push dx
     push si
-    mov bl, A_SCREEN
+    mov bl, A_SCREEN        ; a clean screen
     call ClearScreen
-    mov si, offset txtHelpBar
+    mov si, offset txtHelpBar   ; "HOW TO PLAY" in the title bar
     call DrawTitleBar
     mov si, offset helpText ; the whole help text is one PrintLines block
     mov dh, 2
     mov dl, 4
     mov bl, A_LABEL
     call PrintLines
-    mov si, offset txtAnyKey
+    mov si, offset txtAnyKey    ; "Press any key to go back"
     mov dh, 24
     mov al, 0
     mov ah, 80
     mov bl, A_DIM
     call PrintCentered
-    call FlushKeys
-    call WaitKey
-    pop si
+    call FlushKeys          ; forget keys pressed earlier
+    call WaitKey            ; any key: back to the menu
+    pop si                  ; restore in reverse order
     pop dx
     pop bx
     pop ax

@@ -13,6 +13,8 @@
 ;    * In a duel the report shows both players. SelectPlayer makes each of
 ;      them active in turn, so the same code (ReportColumn) prints both.
 ;    * MakeWinnerText builds a text from pieces with StrCopy: name + " WINS!".
+;    * The report screens end with a sound effect: a fanfare for a new
+;      hall of fame entry and for the duel result.
 ;
 ;  PROCEDURES
 ;    PlaySession     play, save the score, show the report, maybe play again
@@ -33,7 +35,7 @@ PlaySession proc
 pls_again:
     call RunGame            ; one complete game
     cmp numPlayers, 2
-    je pls_duel
+    je pls_duel             ; two players: the duel report
 
     ; ---- single player ----
     call RecordScore        ; into the hall of fame (if good enough)
@@ -53,7 +55,7 @@ pls_duel:
 pls_ask:
     cmp al, '1'
     je pls_again            ; [1] = play again
-    ret
+    ret                     ; [2] = back to the main menu
 PlaySession endp
 
 ; ------------------------------------------------------------------------------
@@ -63,20 +65,20 @@ PlaySession endp
 ;   Output  : AL = '1' (drive again) or '2' (main menu; ESC counts as '2')
 ;   Calls   : ClearScreen, DrawTitleBar, PrintCentered, DrawFrame, PrintStr,
 ;             GetTaxiName, GetModeName, GetReasonText, PrintNum, StrLen,
-;             FlushKeys, WaitKey
+;             PlayTune, FlushKeys, WaitKey
 ; ------------------------------------------------------------------------------
 ShowEndScreen proc
-    push bx
+    push bx                 ; save the registers we use (AL is the result)
     push cx
     push dx
     push si
-    mov bl, A_SCREEN
+    mov bl, A_SCREEN        ; a clean screen
     call ClearScreen
-    mov si, offset txtReportBar
+    mov si, offset txtReportBar ; "END OF SHIFT" in the title bar
     call DrawTitleBar
-    mov si, offset txtReport
+    mov si, offset txtReport    ; "S H I F T   R E P O R T" on row 2
     mov dh, 2
-    mov al, 0
+    mov al, 0               ; centred across all 80 columns
     mov ah, 80
     mov bl, A_HEAD
     call PrintCentered
@@ -88,51 +90,51 @@ ShowEndScreen proc
     call DrawFrame
 
     ; ---- labels in column 24 ----
-    mov cl, 0
+    mov cl, 0               ; no padding
     mov bl, A_LABEL
     mov dl, 24
     mov dh, 5
-    mov si, offset lblDriver
+    mov si, offset lblDriver    ; "Driver :"
     call PrintStr
     mov dh, 6
-    mov si, offset lblTaxi
+    mov si, offset lblTaxi      ; "Cab    :"
     call PrintStr
     mov dh, 7
-    mov si, offset lblMode
+    mov si, offset lblMode      ; "Mode   :"
     call PrintStr
     mov dh, 8
-    mov si, offset lblResult
+    mov si, offset lblResult    ; "Result :"
     call PrintStr
     mov dh, 10
-    mov si, offset lblScore
+    mov si, offset lblScore     ; "Score  :"
     call PrintStr
     mov dh, 11
-    mov si, offset lblTrips
+    mov si, offset lblTrips     ; "Trips  :"
     call PrintStr
     mov dh, 12
-    mov si, offset lblCrashes
+    mov si, offset lblCrashes   ; "Crashes:"
     call PrintStr
     mov dh, 13
-    mov si, offset lblLevel
+    mov si, offset lblLevel     ; "Level  :"
     call PrintStr
 
     ; ---- values in column 34 ----
     mov bl, A_VALUE
     mov dl, 34
     mov dh, 5
-    mov si, offset playerName
+    mov si, offset playerName   ; the driver's name
     call PrintStr
     mov dh, 6
-    call GetTaxiName
+    call GetTaxiName        ; SI = "YELLOW CAB" or "RED CAB"
     call PrintStr
     mov dh, 7
-    call GetModeName
+    call GetModeName        ; SI = the game mode
     call PrintStr
     mov dh, 8
-    mov bl, A_WARN
-    call GetReasonText
+    mov bl, A_WARN          ; the reason in red
+    call GetReasonText      ; SI = why the shift ended
     call PrintStr
-    mov bl, A_HEAD
+    mov bl, A_HEAD          ; the score stands out in yellow
     mov cl, 6               ; numbers: 6 characters wide
     mov dh, 10
     mov ax, score
@@ -153,8 +155,8 @@ ShowEndScreen proc
     mov dh, 15
     cmp newRank, 1
     jne ses_notTop
-    mov si, offset txtNewHigh
-    mov al, 21
+    mov si, offset txtNewHigh   ; "***  NEW HIGH SCORE!  ***"
+    mov al, 21              ; centred inside the box
     mov ah, 38
     mov bl, A_GOOD
     call PrintCentered
@@ -169,13 +171,13 @@ ses_notTop:
     call PrintStr
     call StrLen             ; CX = length of that text
     add dl, cl              ; ... and the number right after it
-    mov al, newRank
+    mov al, newRank         ; AX = the rank
     mov ah, 0
-    mov cl, 2
+    mov cl, 2               ; 2 characters wide
     call PrintNum
     jmp ses_options
 ses_noRank:
-    mov si, offset txtNoRank
+    mov si, offset txtNoRank    ; "No Hall of Fame entry this time"
     mov al, 21
     mov ah, 38
     mov bl, A_DIM
@@ -187,14 +189,25 @@ ses_options:
     mov bl, A_VALUE
     mov dl, 24
     mov dh, 19
-    mov si, offset optAgain
+    mov si, offset optAgain     ; "[1] Drive again ..."
     call PrintStr
     mov dh, 20
-    mov si, offset optMenu
+    mov si, offset optMenu      ; "[2] Back to main menu"
     call PrintStr
-    call FlushKeys
+
+    ; ---- a fanfare when the score got into the hall of fame ----
+    mov si, offset tuneRecord   ; new #1
+    cmp newRank, 1
+    je ses_tune
+    mov si, offset tuneRanked   ; another rank
+    cmp newRank, 0
+    je ses_flush                ; no entry: no tune
+ses_tune:
+    call PlayTune
+ses_flush:
+    call FlushKeys          ; forget keys pressed earlier
 ses_key:
-    call WaitKey
+    call WaitKey            ; AL = the key
     cmp al, '1'
     je ses_done
     cmp al, '2'
@@ -203,7 +216,7 @@ ses_key:
     jne ses_key             ; any other key: wait again
     mov al, '2'             ; ESC = back to the menu
 ses_done:
-    pop si
+    pop si                  ; restore in reverse order
     pop dx
     pop cx
     pop bx
@@ -218,20 +231,20 @@ ShowEndScreen endp
 ;             Player 1 is the active player afterwards.
 ;   Calls   : ClearScreen, DrawTitleBar, PrintCentered, DrawFrame, PrintStr,
 ;             SelectPlayer, ReportColumn, GetReasonText, MakeWinnerText,
-;             FlushKeys, WaitKey
+;             PlayTune, FlushKeys, WaitKey
 ; ------------------------------------------------------------------------------
 ShowDuelReport proc
-    push bx
+    push bx                 ; save the registers we use (AL is the result)
     push cx
     push dx
     push si
-    mov bl, A_SCREEN
+    mov bl, A_SCREEN        ; a clean screen
     call ClearScreen
-    mov si, offset txtDuelEnd
+    mov si, offset txtDuelEnd   ; "END OF DUEL" in the title bar
     call DrawTitleBar
-    mov si, offset txtDuelRep
+    mov si, offset txtDuelRep   ; "D U E L   R E P O R T" on row 2
     mov dh, 2
-    mov al, 0
+    mov al, 0               ; centred across all 80 columns
     mov ah, 80
     mov bl, A_HEAD
     call PrintCentered
@@ -243,49 +256,49 @@ ShowDuelReport proc
     call DrawFrame
 
     ; ---- row labels in column 18 ----
-    mov cl, 0
+    mov cl, 0               ; no padding
     mov bl, A_LABEL
     mov dl, 18
     mov dh, 7
-    mov si, offset lblDriver
+    mov si, offset lblDriver    ; "Driver :"
     call PrintStr
     mov dh, 8
-    mov si, offset lblTaxi
+    mov si, offset lblTaxi      ; "Cab    :"
     call PrintStr
     mov dh, 10
-    mov si, offset lblScore
+    mov si, offset lblScore     ; "Score  :"
     call PrintStr
     mov dh, 11
-    mov si, offset lblTrips
+    mov si, offset lblTrips     ; "Trips  :"
     call PrintStr
     mov dh, 12
-    mov si, offset lblCrashes
+    mov si, offset lblCrashes   ; "Crashes:"
     call PrintStr
     mov dh, 14
-    mov si, offset lblResult
+    mov si, offset lblResult    ; "Result :"
     call PrintStr
 
     ; ---- one column per player: player 1 in column 32, player 2 in 48 ----
-    mov al, 0
+    mov al, 0               ; player 1 active ...
     call SelectPlayer
-    mov dl, 32
+    mov dl, 32              ; ... its results in column 32
     call ReportColumn
-    mov al, 1
+    mov al, 1               ; player 2 active ...
     call SelectPlayer
-    mov dl, 48
+    mov dl, 48              ; ... its results in column 48
     call ReportColumn
 
     ; ---- how it ended and who won ----
     mov dh, 14
     mov dl, 32
-    mov bl, A_WARN
+    mov bl, A_WARN          ; the reason in red
     mov cl, 0
-    call GetReasonText
+    call GetReasonText      ; SI = why the duel ended
     call PrintStr
     call MakeWinnerText     ; also makes player 1 active again
-    mov si, offset winBuf
+    mov si, offset winBuf   ; "<name> WINS!" or "IT IS A DRAW!"
     mov dh, 16
-    mov al, 15
+    mov al, 15              ; centred inside the box
     mov ah, 50
     mov bl, A_GOOD
     call PrintCentered
@@ -295,14 +308,16 @@ ShowDuelReport proc
     mov bl, A_VALUE
     mov dl, 24
     mov dh, 19
-    mov si, offset optRematch
+    mov si, offset optRematch   ; "[1] Rematch (same drivers)"
     call PrintStr
     mov dh, 20
-    mov si, offset optMenu
+    mov si, offset optMenu      ; "[2] Back to main menu"
     call PrintStr
-    call FlushKeys
+    mov si, offset tuneWin      ; fanfare for the winner
+    call PlayTune
+    call FlushKeys          ; forget keys pressed earlier
 sdr_key:
-    call WaitKey
+    call WaitKey            ; AL = the key
     cmp al, '1'
     je sdr_done
     cmp al, '2'
@@ -311,7 +326,7 @@ sdr_key:
     jne sdr_key             ; any other key: wait again
     mov al, '2'             ; ESC = back to the menu
 sdr_done:
-    pop si
+    pop si                  ; restore in reverse order
     pop dx
     pop cx
     pop bx
@@ -326,12 +341,12 @@ ShowDuelReport endp
 ;   Calls   : PrintStr, GetTaxiName, PrintNum
 ; ------------------------------------------------------------------------------
 ReportColumn proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
     push si
-    mov cl, 0
+    mov cl, 0               ; no padding
     mov dh, 5               ; "PLAYER 1" / "PLAYER 2" in the cab's colour
     mov si, offset txtPlayer1
     mov bl, A_HEAD
@@ -343,22 +358,22 @@ rcol_head:
     call PrintStr
     mov bl, A_VALUE
     mov dh, 7
-    mov si, offset playerName
+    mov si, offset playerName   ; the name
     call PrintStr
     mov dh, 8
-    call GetTaxiName
+    call GetTaxiName        ; SI = the cab's name
     call PrintStr
     mov cl, 6               ; numbers: 6 characters wide
     mov dh, 10
-    mov ax, score
+    mov ax, score           ; score
     call PrintNum
     mov dh, 11
-    mov ax, trips
+    mov ax, trips           ; trips
     call PrintNum
     mov dh, 12
-    mov ax, crashes
+    mov ax, crashes         ; crashes
     call PrintNum
-    pop si
+    pop si                  ; restore in reverse order
     pop dx
     pop cx
     pop bx
@@ -377,7 +392,7 @@ ReportColumn endp
 ;             change them, so JE and JG both test the same compare.
 ; ------------------------------------------------------------------------------
 MakeWinnerText proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push si
     push di
@@ -387,7 +402,7 @@ MakeWinnerText proc
     mov ax, score           ; AX = player 1's score
     mov bx, offset p2Save
     cmp ax, [bx+PO_SCORE]   ; compare with player 2's score (signed)
-    je mwt_draw
+    je mwt_draw             ; equal: a draw
     mov si, offset playerName   ; player 1 has more points ...
     jg mwt_name
     mov si, offset p2Save       ; ... or player 2 has: its name in the slot
@@ -398,10 +413,10 @@ mwt_name:
     call StrCopy            ; ... so " WINS!" goes right after it
     jmp mwt_done
 mwt_draw:
-    mov si, offset txtDraw
+    mov si, offset txtDraw  ; "IT IS A DRAW!"
     call StrCopy
 mwt_done:
-    pop di
+    pop di                  ; restore in reverse order
     pop si
     pop bx
     pop ax

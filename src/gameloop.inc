@@ -39,7 +39,7 @@
 ;   Output  : none (all registers kept). gameOver = END_xxx at the end.
 ;   Calls   : ResetGame, DrawGameScreen, DrawBoard, DrawHUD, FlushKeys,
 ;             CoolDown, UpdateClock, HandleInput, MoveTraffic, CheckRules,
-;             FrameDelay, ShowGameOverBanner
+;             FrameDelay, ShowGameOverBanner, PlayTune
 ;   Steps   : 1. prepare the game and draw the whole screen once
 ;             2. every frame: cool-down, clock, keys, traffic (every
 ;                npcDelay frames), redraw what changed, rules, wait 40 ms
@@ -57,6 +57,8 @@ RunGame proc
     call DrawGameScreen     ; frames, labels, legend (never change)
     call DrawBoard          ; the city
     call DrawHUD            ; the values in the side panel
+    mov si, offset tuneStart    ; "beep ... beep ... GO!"
+    call PlayTune
     call FlushKeys          ; forget keys pressed before the game
 
     ; ---- 2. the frame loop ----
@@ -69,30 +71,30 @@ rg_loop:
     inc frameCount          ; traffic moves only every npcDelay frames
     mov al, frameCount
     cmp al, npcDelay
-    jb rg_draw
-    mov frameCount, 0
-    call MoveTraffic
+    jb rg_draw              ; not yet: skip the traffic this frame
+    mov frameCount, 0       ; start counting again
+    call MoveTraffic        ; every car drives one cell
 rg_draw:
     cmp boardDirty, 0       ; whole city changed? (passenger picked up ...)
     je rg_hud
-    call DrawBoard
-    mov boardDirty, 0
+    call DrawBoard          ; yes: draw the whole city again
+    mov boardDirty, 0       ; and clear the flag
 rg_hud:
     cmp hudDirty, 0         ; side panel values changed?
     je rg_rules
-    call DrawHUD
-    mov hudDirty, 0
+    call DrawHUD            ; yes: draw the panel again
+    mov hudDirty, 0         ; and clear the flag
 rg_rules:
     call CheckRules         ; time up, broke, out of fuel?
     cmp gameOver, 0
-    jne rg_over
+    jne rg_over             ; one of the rules ended the game
     call FrameDelay         ; wait 40 ms
-    jmp rg_loop
+    jmp rg_loop             ; and the next frame
 
     ; ---- 3. game over ----
 rg_over:
-    call DrawBoard
-    call DrawHUD
+    call DrawBoard          ; the final picture of the city ...
+    call DrawHUD            ; ... and of the panel
     call ShowGameOverBanner ; waits for ENTER or ESC
 
     pop si                  ; restore the registers (reverse order)
@@ -117,9 +119,12 @@ RunGame endp
 ;             4. difficulty: traffic speed and the time on the clock
 ;             5. trees, $ bonus cash, traffic cars and passengers
 ;             6. start counting seconds from now
+;   Note    : REP MOVSB copies CX bytes from DS:SI to ES:DI, one byte at a
+;             time, and moves SI and DI forward. It is a block copy in ONE
+;             instruction (a string instruction with the REP prefix).
 ; ------------------------------------------------------------------------------
 ResetGame proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
@@ -131,37 +136,37 @@ ResetGame proc
     call SelectPlayer
     mov si, offset cityTemplate ; copy the clean city into cityMap
     mov di, offset cityMap      ; (REP MOVSB copies DS:SI -> ES:DI, ES = DS)
-    mov cx, MAP_SIZE
-    rep movsb
+    mov cx, MAP_SIZE        ; CX = 400 bytes (20 x 20 cells)
+    rep movsb               ; copy them all
 
     ; ---- 2. player 1: top-left corner, facing right ----
-    mov taxiX, 0
-    mov taxiY, 0
+    mov taxiX, 0            ; column 0
+    mov taxiY, 0            ; row 0
     mov taxiDir, DIR_RIGHT
-    mov fuelLeft, FUEL_MAX
-    mov score, START_SCORE
-    mov crashCool, 0
-    mov stalled, 0
-    mov trips, 0
+    mov fuelLeft, FUEL_MAX  ; full tank
+    mov score, START_SCORE  ; 20 points of fare money
+    mov crashCool, 0        ; no crash cool-down
+    mov stalled, 0          ; the cab can drive
+    mov trips, 0            ; counters for the report
     mov crashes, 0
     mov totalTrips, 0
-    mov msgRow, ROW_MSG
+    mov msgRow, ROW_MSG     ; where messages appear (single player layout)
     cmp numPlayers, 2
-    jne rst_level
+    jne rst_level           ; single player: skip the duel part
 
     ; ---- 2b. duel: player 2 = a copy of player 1 with its own cab, corner, name ----
-    mov msgRow, R2_MSG
+    mov msgRow, R2_MSG      ; the duel panel has its message line elsewhere
     mov si, offset taxiX    ; player 1's block -> p1Save
     mov di, offset p1Save
-    mov cx, PL_SIZE
+    mov cx, PL_SIZE         ; CX = size of one player block
     rep movsb
     mov taxiX, MAP_W - 1    ; change it: bottom-right corner, facing left
     mov taxiY, MAP_H - 1
     mov taxiDir, DIR_LEFT
-    mov taxiType, CAB_RED
-    mov al, cabAttr2
+    mov taxiType, CAB_RED   ; player 2 drives the red cab
+    mov al, cabAttr2        ; its colour
     mov taxiAttr, al
-    mov destAttr, A_DEST_P2
+    mov destAttr, A_DEST_P2 ; colour of player 2's blinking target
     mov si, offset name2    ; player 2's name
     mov di, offset playerName
     mov cx, NAME_LEN
@@ -177,7 +182,7 @@ ResetGame proc
 
     ; ---- 3. level, clock and counters ----
 rst_level:
-    mov gameLevel, 1
+    mov gameLevel, 1        ; everything back to the start values
     mov gameSecs, 0
     mov carrying, 0
     mov gameOver, 0
@@ -188,13 +193,13 @@ rst_level:
     mov hudDirty, 0
     xor si, si              ; nobody is waiting yet: paOn[0..2] = 0
 rst_clearPa:
-    mov paOn[si], 0
+    mov paOn[si], 0         ; slot SI is empty
     inc si
     cmp si, PASS_MAX
-    jb rst_clearPa
+    jb rst_clearPa          ; until all 3 slots are cleared
 
     ; ---- 4. difficulty settings (BX = difficulty = table index) ----
-    mov bl, difficulty
+    mov bl, difficulty      ; BX = 0, 1 or 2
     mov bh, 0
     mov al, diffDelay[bx]   ; traffic speed
     mov npcDelay, al
@@ -202,7 +207,7 @@ rst_clearPa:
     cmp gameMode, MODE_TIME
     je rst_trees
     shl bx, 1               ; diffTime is a WORD table: index * 2
-    mov ax, diffTime[bx]
+    mov ax, diffTime[bx]    ; AX = seconds for this difficulty
     mov timeLeft, ax
     shr bx, 1               ; back to the byte index
 
@@ -215,11 +220,11 @@ rst_treeLoop:
     push bx                 ; FindFreeCell returns in BX: keep the index
     call FindFreeCell       ; BL,BH = a free cell
     call CellIndex          ; SI = its index in the map
-    mov cityMap[si], C_TREE
-    pop bx
-    loop rst_treeLoop
-    mov spawnNoEdge, 0
-    mov cx, BONUS_COUNT
+    mov cityMap[si], C_TREE ; plant a tree there
+    pop bx                  ; BX = difficulty index again
+    loop rst_treeLoop       ; CX - 1, again until CX = 0
+    mov spawnNoEdge, 0      ; the rest may use the edge roads
+    mov cx, BONUS_COUNT     ; how many $ to place
 rst_bonusLoop:
     push bx
     call PlaceBonus         ; one $ on a free cell
@@ -228,18 +233,18 @@ rst_bonusLoop:
     mov cl, diffCars[bx]    ; CX = number of traffic cars
     mov ch, 0
 rst_carLoop:
-    call AddCar
+    call AddCar             ; one more car in town
     loop rst_carLoop
-    mov cx, PASS_MAX
+    mov cx, PASS_MAX        ; 3 passengers
 rst_paLoop:
-    call SpawnPassenger
+    call SpawnPassenger     ; one passenger starts waiting
     loop rst_paLoop
 
     ; ---- 6. start counting seconds from now ----
     mov ah, 2Ch             ; DOS get time: DH = seconds
     int 21h
-    mov lastSec, dh
-    pop di
+    mov lastSec, dh         ; UpdateClock compares with this second
+    pop di                  ; restore in reverse order
     pop si
     pop dx
     pop cx
@@ -256,16 +261,16 @@ ResetGame endp
 ;   Calls   : SelectPlayer, CoolOne
 ; ------------------------------------------------------------------------------
 CoolDown proc
-    push ax
+    push ax                 ; AL is used for the player number
     cmp numPlayers, 2
-    jne cdn_one
+    jne cdn_one             ; single player: only the active player
     mov al, 1               ; duel: player 2 first ...
     call SelectPlayer
     call CoolOne
     mov al, 0               ; ... then player 1
     call SelectPlayer
 cdn_one:
-    call CoolOne
+    call CoolOne            ; the active player (player 1)
     pop ax
     ret
 CoolDown endp
@@ -278,8 +283,8 @@ CoolDown endp
 ; ------------------------------------------------------------------------------
 CoolOne proc
     cmp crashCool, 0
-    je col_done
-    dec crashCool
+    je col_done             ; already 0: nothing to do
+    dec crashCool           ; one frame less
 col_done:
     ret
 CoolOne endp
@@ -295,9 +300,11 @@ CoolOne endp
 ;                colour 1. When that changes, repaint the targets.
 ;             3. when DH is a new second: one game second more, the message
 ;                timer and the clock count down one second
+;   Note    : we do not count frames to measure time (frames can be slower
+;             on a slow PC). We read the REAL clock from DOS instead.
 ; ------------------------------------------------------------------------------
 UpdateClock proc
-    push ax
+    push ax                 ; save the registers we use
     push cx
     push dx
 
@@ -313,15 +320,15 @@ UpdateClock proc
 uc_phase:
     cmp al, blinkOn
     je uc_second            ; no change
-    mov blinkOn, al
-    call RedrawTargets
+    mov blinkOn, al         ; remember the new phase
+    call RedrawTargets      ; and repaint the targets in the other colour
 
     ; ---- 3. a new second? ----
 uc_second:
     cmp dh, lastSec
     je uc_done              ; still the same second
-    mov lastSec, dh
-    inc gameSecs
+    mov lastSec, dh         ; a new second has started
+    inc gameSecs            ; seconds played (for the tip and the report)
     mov hudDirty, 1         ; the time in the panel must be redrawn
     cmp msgTime, 0          ; the message stays one second less
     je uc_timer
@@ -331,9 +338,9 @@ uc_timer:
     je uc_done              ; endless mode has no clock
     cmp timeLeft, 0
     je uc_done              ; never below 0
-    dec timeLeft
+    dec timeLeft            ; one second less on the clock
 uc_done:
-    pop dx
+    pop dx                  ; restore in reverse order
     pop cx
     pop ax
     ret
@@ -349,21 +356,21 @@ UpdateClock endp
 ;             players get their turn in the same frame
 ; ------------------------------------------------------------------------------
 HandleInput proc
-    push ax
+    push ax                 ; save the registers we use
     push cx
-    mov cx, KEYS_PER_FRAME
+    mov cx, KEYS_PER_FRAME  ; CX = at most 4 keys this frame
 hi_next:
     mov ah, 01h             ; INT 16h, AH = 01h: is a key waiting?
     int 16h
     jz hi_done              ; ZF = 1: no key -> continue the game
     mov ah, 00h             ; INT 16h, AH = 00h: take it
     int 16h                 ;   AH = scan code, AL = ASCII
-    call DoKey
+    call DoKey              ; react to this key
     cmp gameOver, 0
     jne hi_done             ; ESC: stop here
-    loop hi_next
+    loop hi_next            ; the next waiting key (CX - 1)
 hi_done:
-    pop cx
+    pop cx                  ; restore in reverse order
     pop ax
     ret
 HandleInput endp
@@ -373,14 +380,18 @@ HandleInput endp
 ;   Purpose : react to one key
 ;   Input   : AH = scan code, AL = ASCII code
 ;   Output  : none (all registers kept)
-;   Calls   : SelectPlayer, MoveTaxi, TaxiAction, PauseGame, SetMessage
+;   Calls   : SelectPlayer, MoveTaxi, TaxiAction, PauseGame, SetMessage,
+;             PlayTone
 ;   Keys    : W A S D + SPACE  -> player 1
 ;             arrows  + ENTER  -> player 2 in a duel
 ;                                 (alone, the arrows drive player 1 too)
 ;             P pause, M sound on/off, ESC end the game
+;   Note    : OR AL, 20h makes a letter lower case. In ASCII 'A' = 41h and
+;             'a' = 61h: the only difference is bit 5 (20h). Setting it
+;             means "W" and "w" are handled the same way.
 ; ------------------------------------------------------------------------------
 DoKey proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push si
 
@@ -400,11 +411,11 @@ DoKey proc
 
     ; ---- other keys: recognised by their ASCII code in AL ----
     cmp al, K_ESC
-    je dk_quit
+    je dk_quit              ; ESC = end the game
     cmp al, K_SPACE
-    je dk_space
+    je dk_space             ; SPACE = player 1 pick up / drop off
     cmp al, K_ENTER
-    je dk_enter
+    je dk_enter             ; ENTER = player 2 pick up / drop off
     or al, 20h              ; letters -> lower case (bit 5 = 1), so W = w
     mov bl, DIR_UP
     cmp al, 'w'
@@ -419,9 +430,9 @@ DoKey proc
     cmp al, 'a'
     je dk_wasd
     cmp al, 'p'
-    je dk_pause
+    je dk_pause             ; P = pause
     cmp al, 'm'
-    je dk_sound
+    je dk_sound             ; M = sound on / off
     jmp dk_done             ; any other key: ignore it
 
     ; ---- drive: BL = direction, BH = player ----
@@ -434,47 +445,49 @@ dk_arrow:
 dk_wasd:
     mov bh, 0               ; W A S D: always player 1
 dk_move:
-    mov al, bh
+    mov al, bh              ; AL = player number
     call SelectPlayer       ; that player becomes the active one
     cmp stalled, 0          ; a cab without fuel cannot move
     jne dk_done
-    mov al, bl
-    call MoveTaxi
+    mov al, bl              ; AL = direction
+    call MoveTaxi           ; drive one cell
     jmp dk_done
 
     ; ---- pick up / drop off: SPACE = player 1, ENTER = player 2 ----
 dk_enter:
     cmp numPlayers, 2
     jne dk_done             ; ENTER does nothing in single player
-    mov al, 1
+    mov al, 1               ; player 2
     jmp dk_act
 dk_space:
-    mov al, 0
+    mov al, 0               ; player 1
 dk_act:
-    call SelectPlayer
+    call SelectPlayer       ; make that player active
     cmp stalled, 0
-    jne dk_done
-    call TaxiAction
+    jne dk_done             ; a stalled cab can do nothing
+    call TaxiAction         ; pick up or drop off
     jmp dk_done
 
     ; ---- pause, sound, quit ----
 dk_pause:
-    call PauseGame
+    call PauseGame          ; waits until P or ESC
     jmp dk_done
 dk_sound:
     xor soundOn, 1          ; 1 -> 0 -> 1 ... (XOR with 1 flips bit 0)
     mov si, offset msgSoundOn
     cmp soundOn, 0
-    jne dk_soundMsg
-    mov si, offset msgSoundOff
+    jne dk_soundMsg         ; sound is on now: "SOUND ON"
+    mov si, offset msgSoundOff  ; sound is off now: "SOUND OFF"
 dk_soundMsg:
     mov ah, A_MSG_INFO
     call SetMessage
+    mov bx, NOTE_C6         ; a beep, heard only when the sound was switched on
+    call PlayTone
     jmp dk_done
 dk_quit:
-    mov gameOver, END_QUIT
+    mov gameOver, END_QUIT  ; RunGame sees this and stops
 dk_done:
-    pop si
+    pop si                  ; restore in reverse order
     pop bx
     pop ax
     ret
@@ -490,34 +503,37 @@ DoKey endp
 ;                            clock 0 -> time up (not in endless mode)
 ;             duel: an empty tank only stalls that cab. Both stalled ->
 ;                   out of fuel, clock 0 -> time up.
+;   Note    : JGE is a SIGNED jump (it understands negative numbers), so a
+;             score of -3 (FFFDh) counts as "below 0". JAE would see FFFDh
+;             as 65533, a big positive number.
 ; ------------------------------------------------------------------------------
 CheckRules proc
     cmp gameOver, 0
     jne cru_done            ; already over
     cmp numPlayers, 2
-    je cru_duel
+    je cru_duel             ; the duel has its own rules
 
     ; ---- single player ----
     cmp score, 0
     jge cru_fuel            ; signed: score >= 0 is fine
-    mov gameOver, END_BROKE
+    mov gameOver, END_BROKE ; score below 0: broke
     jmp cru_done
 cru_fuel:
     cmp fuelLeft, 0
     jne cru_time
-    mov gameOver, END_FUEL
+    mov gameOver, END_FUEL  ; empty tank
     jmp cru_done
 cru_time:
     cmp gameMode, MODE_ENDLESS
     je cru_done             ; endless mode: no clock
     cmp timeLeft, 0
     jne cru_done
-    mov gameOver, END_TIME
+    mov gameOver, END_TIME  ; the clock reached 0
     jmp cru_done
 
     ; ---- duel: an empty tank stalls that cab, the clock decides ----
 cru_duel:
-    push ax
+    push ax                 ; save the registers we use here
     push si
     mov al, 1               ; check player 2 ...
     call SelectPlayer
@@ -528,16 +544,16 @@ cru_duel:
     cmp stalled, 0          ; both cabs stalled -> nothing left to play
     je cru_clock
     call OtherSlot          ; SI = player 2's save slot
-    cmp byte ptr [si+PO_STALL], 0
+    cmp byte ptr [si+PO_STALL], 0   ; player 2 stalled too?
     je cru_clock
-    mov gameOver, END_FUEL
+    mov gameOver, END_FUEL  ; both tanks empty
     jmp cru_duelEnd
 cru_clock:
     cmp timeLeft, 0
     jne cru_duelEnd
-    mov gameOver, END_TIME
+    mov gameOver, END_TIME  ; time is up: the scores decide
 cru_duelEnd:
-    pop si
+    pop si                  ; restore in reverse order
     pop ax
 cru_done:
     ret
@@ -548,21 +564,23 @@ CheckRules endp
 ;   Purpose : duel: the active cab stops for good when its tank is empty
 ;   Input   : none
 ;   Output  : none (all registers kept). stalled = 1 and a message.
-;   Calls   : SetMessage
+;   Calls   : SetMessage, PlayTune
 ; ------------------------------------------------------------------------------
 CheckStall proc
-    push ax
+    push ax                 ; save the registers we use
     push si
     cmp stalled, 0
     jne cst_done            ; already stalled
     cmp fuelLeft, 0
     jne cst_done            ; still fuel in the tank
-    mov stalled, 1
+    mov stalled, 1          ; this cab cannot move any more
     mov si, offset msgStalled
-    mov ah, A_MSG_BAD
+    mov ah, A_MSG_BAD       ; red text
     call SetMessage
+    mov si, offset tuneStall    ; the engine dies
+    call PlayTune
 cst_done:
-    pop si
+    pop si                  ; restore in reverse order
     pop ax
     ret
 CheckStall endp
@@ -572,20 +590,22 @@ CheckStall endp
 ;   Purpose : stop the game until P (resume) or ESC (end the shift)
 ;   Input   : none
 ;   Output  : none (all registers kept). ESC sets gameOver = END_QUIT.
-;   Calls   : PrintStr, WaitKey
+;   Calls   : PrintStr, WaitKey, PlayTune
 ; ------------------------------------------------------------------------------
 PauseGame proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
     push si
     mov si, offset msgPaused    ; show "PAUSED" in the message line
-    mov dh, msgRow
-    mov dl, LABEL_COL
-    mov bl, A_MSG_PAUSE
-    mov cl, MSG_WIDTH
+    mov dh, msgRow          ; DH = row
+    mov dl, LABEL_COL       ; DL = column
+    mov bl, A_MSG_PAUSE     ; BL = colour
+    mov cl, MSG_WIDTH       ; CL = width (the rest is filled with blanks)
     call PrintStr
+    mov si, offset tunePause    ; two falling notes
+    call PlayTune
 pg_key:
     call WaitKey            ; here we DO wait: the game stands still
     cmp al, K_ESC
@@ -593,15 +613,19 @@ pg_key:
     or al, 20h              ; lower case
     cmp al, 'p'
     je pg_resume
-    jmp pg_key
+    jmp pg_key              ; any other key: keep waiting
 pg_quit:
-    mov gameOver, END_QUIT
+    mov gameOver, END_QUIT  ; ESC during the pause ends the shift
+    jmp pg_clock
 pg_resume:
+    mov si, offset tuneResume   ; two rising notes
+    call PlayTune
+pg_clock:
     mov ah, 2Ch             ; restart the second counter, so the time
     int 21h                 ; of the pause is not taken from the clock
     mov lastSec, dh
-    mov hudDirty, 1
-    pop si
+    mov hudDirty, 1         ; redraw the panel (removes "PAUSED")
+    pop si                  ; restore in reverse order
     pop dx
     pop cx
     pop bx
@@ -617,14 +641,14 @@ PauseGame endp
 ;   How     : INT 15h, AH = 86h waits CX:DX microseconds; 40000 fits in DX
 ; ------------------------------------------------------------------------------
 FrameDelay proc
-    push ax
+    push ax                 ; save the registers we use
     push cx
     push dx
-    mov ah, 86h
+    mov ah, 86h             ; BIOS function 86h = "wait"
     mov cx, 0               ; CX:DX = 0:40000 microseconds
     mov dx, FRAME_US
-    int 15h
-    pop dx
+    int 15h                 ; the CPU waits here
+    pop dx                  ; restore in reverse order
     pop cx
     pop ax
     ret

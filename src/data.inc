@@ -45,14 +45,14 @@ cityTemplate db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
              db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 ; the map used while playing: a fresh copy of cityTemplate at the start of
 ; every game (ResetGame), then trees and $ are added to it
-cityMap      db 400 dup(0)
+cityMap      db 400 dup(0)           ; 20 x 20 = 400 bytes, index = y * 20 + x
 
 ; ---- how each tile looks: index = tile code C_FREE .. C_FUEL ------------------
 ; a map cell is 2 characters wide on the screen: tileCh1 left, tileCh2 right
 ;                road     building    tree      bonus    fuel
-tileCh1      db  ' ',     SYM_SHADE,  SYM_TREE, '$',     'F'
-tileCh2      db  ' ',     SYM_SHADE,  ' ',      ' ',     ' '
-tileAttr     db  A_ROAD,  A_BUILDING, A_TREE,   A_BONUS, A_FUEL
+tileCh1      db  ' ',     SYM_SHADE,  SYM_TREE, '$',     'F'  ; left character
+tileCh2      db  ' ',     SYM_SHADE,  ' ',      ' ',     ' '  ; right character
+tileAttr     db  A_ROAD,  A_BUILDING, A_TREE,   A_BONUS, A_FUEL  ; colour
 
 ; ---- one step in each direction: x + dirDX[dir], y + dirDY[dir] ---------------
 ;                up    right  down  left
@@ -64,10 +64,10 @@ dirDY        db  0FFh, 0,     1,    0           ; y grows downwards on the scree
 ; With a VGA card (DOSBox, browser) LoadTaxiFont copies fontCh1/fontCh2 over
 ; these two tables, so the cab becomes a real taxi picture.
 ;                up            right            down            left
-taxiCh1      db  SYM_SHADE,    SYM_SHADE,       SYM_SHADE,      SYM_ARROW_LEFT
-taxiCh2      db  SYM_ARROW_UP, SYM_ARROW_RIGHT, SYM_ARROW_DOWN, SYM_SHADE
+taxiCh1      db  SYM_SHADE,    SYM_SHADE,       SYM_SHADE,      SYM_ARROW_LEFT  ; left half
+taxiCh2      db  SYM_ARROW_UP, SYM_ARROW_RIGHT, SYM_ARROW_DOWN, SYM_SHADE  ; right half
 fontCh1      db  0D0h, 0D2h,  0D4h, 0D6h     ; the same with the VGA taxi font
-fontCh2      db  0D1h, 0D3h,  0D5h, 0D7h
+fontCh2      db  0D1h, 0D3h,  0D5h, 0D7h  ; (right halves)
 cabAttr1     db  A_TAXI_YELLOW               ; colour of the yellow cab
 cabAttr2     db  A_TAXI_RED                  ; colour of the red cab
 blinkOn      db  0                           ; targets blink: 0 / 1, changes every half second
@@ -87,7 +87,7 @@ taxiFont     db  00h,03h,03h,1Fh,20h,20h,7Fh,0FFh,0BFh,0BFh,0FFh,0F8h,0FFh,70h,7
 
 ; ---- colours of the 8 traffic cars (on the grey road) ---------------------------
 ;                blue  pink  white  red   (and the same again)
-npcColor     db  89h, 8Dh, 8Fh, 8Ch, 89h, 8Dh, 8Fh, 8Ch
+npcColor     db  89h, 8Dh, 8Fh, 8Ch, 89h, 8Dh, 8Fh, 8Ch  ; car i has colour npcColor[i]
 
 ; ---- difficulty tables: index = difficulty (0 = easy, 1 = medium, 2 = hard) -----
 diffTrees    db  6, 9, 12            ; trees in the city
@@ -130,14 +130,14 @@ winBuf       db  24 dup(0)           ; text "<name> WINS!" is built here
 ; ---- traffic: car i = npcX[i], npcY[i], npcDir[i] -------------------------------
 npcCount     db  0                   ; cars in the city right now
 npcX         db  8 dup(0)            ; NPC_MAX cars
-npcY         db  8 dup(0)
-npcDir       db  8 dup(0)
+npcY         db  8 dup(0)            ; row of car i
+npcDir       db  8 dup(0)            ; direction of car i (DIR_xxx)
 npcDelay     db  6                   ; frames between two traffic moves
 frameCount   db  0                   ; frames since the last traffic move
 
 ; ---- passengers: passenger i = paX[i], paY[i], paOn[i] --------------------------
 paX          db  3 dup(0)            ; PASS_MAX passengers
-paY          db  3 dup(0)
+paY          db  3 dup(0)            ; row of passenger i
 paOn         db  3 dup(0)            ; 1 = this passenger is waiting
 
 ; ---- clock and level ------------------------------------------------------------
@@ -155,6 +155,35 @@ boardDirty   db  0                   ; 1 = redraw the whole city this frame
 hudDirty     db  0                   ; 1 = redraw the side panel values this frame
 spawnNoEdge  db  0                   ; 1 = FindFreeCell avoids the edge roads (for trees)
 
+; ---- sound effects: played by PlayTune (utils.inc) ----------------------------------
+; one note = dw divisor, milliseconds   (divisor REST = silence)
+; the end   = dw 0, 0
+tuneStart    dw  NOTE_C5, 150, REST, 100, NOTE_C5, 150, REST, 100   ; "ready ..."
+             dw  NOTE_C6, 300, 0, 0                                  ; "... GO!"
+tuneClick    dw  NOTE_C6, 25, 0, 0                                   ; menu choice
+tunePick     dw  NOTE_G5, 50, NOTE_C6, 80, 0, 0                      ; passenger gets in
+tuneDrop     dw  NOTE_C5, 60, NOTE_E5, 60, NOTE_G5, 100, 0, 0        ; passenger dropped off
+tuneTip      dw  NOTE_C5, 50, NOTE_E5, 50, NOTE_G5, 50, NOTE_C6, 50  ; drop-off with a tip
+             dw  NOTE_E6, 140, 0, 0
+tuneBonus    dw  NOTE_B5, 40, NOTE_E6, 130, 0, 0                     ; $ cash: a coin
+tuneFuel     dw  NOTE_C5, 35, NOTE_D5, 35, NOTE_E5, 35, NOTE_F5, 35  ; tank filling up
+             dw  NOTE_G5, 35, NOTE_A5, 35, NOTE_B5, 35, NOTE_C6, 90, 0, 0
+tuneLowFuel  dw  NOTE_A4, 120, REST, 60, NOTE_A4, 120, 0, 0          ; fuel warning
+tuneStall    dw  NOTE_C4, 150, NOTE_A3, 150, NOTE_F3, 300, 0, 0      ; duel: engine dies
+tuneError    dw  NOTE_E4, 60, NOTE_C4, 100, 0, 0                     ; nobody here / wrong place
+tuneCrash    dw  NOTE_BUZZ, 80, NOTE_C3, 120, 0, 0                   ; crash
+tuneLevel    dw  NOTE_C5, 70, NOTE_E5, 70, NOTE_G5, 70, NOTE_C6, 70  ; level up
+             dw  NOTE_G5, 70, NOTE_C6, 200, 0, 0
+tunePause    dw  NOTE_C6, 60, NOTE_G5, 90, 0, 0                      ; pause (down)
+tuneResume   dw  NOTE_G5, 60, NOTE_C6, 90, 0, 0                      ; resume (up)
+tuneGameOver dw  NOTE_C5, 180, NOTE_G4, 180, NOTE_E4, 180            ; game over
+             dw  NOTE_C4, 400, 0, 0
+tuneRecord   dw  NOTE_C5, 100, NOTE_E5, 100, NOTE_G5, 100, NOTE_C6, 200 ; new #1 score
+             dw  NOTE_G5, 100, NOTE_C6, 400, 0, 0
+tuneRanked   dw  NOTE_G5, 80, NOTE_C6, 80, NOTE_E6, 160, 0, 0        ; into the hall of fame
+tuneWin      dw  NOTE_C6, 100, NOTE_G5, 100, NOTE_C6, 100, NOTE_E6, 100 ; duel result
+             dw  NOTE_G6, 300, 0, 0
+
 ; ---- message in the side panel ----------------------------------------------------
 msgPtr       dw  0                   ; address of the text
 msgAttr      db  0                   ; its colour
@@ -171,12 +200,12 @@ intReady     db  0                   ; 1 = PutChar goes through INT 60h
 seed         dw  1234h               ; random number generator state
 numBuf       db  8 dup(0)            ; PrintNum builds the digits here
 numPos       dw  0                   ; PrintNum keeps DX, BL, CL here
-numAttr      db  0
-numWidth     db  0
+numAttr      db  0                   ; colour
+numWidth     db  0                   ; field width
 frRow        db  0                   ; DrawFrame keeps its corner and size here
-frCol        db  0
-frH          db  0
-frW          db  0
+frCol        db  0                   ; corner column
+frH          db  0                   ; inner height
+frW          db  0                   ; inner width
 
 ; ---- hall of fame: saved to disk as ONE block, keep these three together --------
 lbCount      db  0                   ; entries used (0..10)

@@ -75,6 +75,9 @@ InitScreen endp
 ;   How     : a VGA card has its own BIOS at C000:0000, which starts with
 ;             the bytes 55h AAh. emu8086 has no VGA BIOS there, so in
 ;             emu8086 the cab stays a checker band + an arrow.
+;   Note    : a character on the screen is drawn from a FONT: 16 rows of 8
+;             pixels (16 bytes, one bit = one pixel). We replace 8 unused
+;             characters with our own pixel pictures of a taxi.
 ; ------------------------------------------------------------------------------
 LoadTaxiFont proc
     push ax                 ; save the registers we use
@@ -89,7 +92,7 @@ LoadTaxiFont proc
     ; ---- 1. is there a VGA BIOS? ----
     mov ax, 0C000h          ; ES:BX = C000:0000, where a VGA BIOS starts
     mov es, ax
-    xor bx, bx
+    xor bx, bx              ; BX = 0
     cmp word ptr es:[bx], 0AA55h    ; bytes 55h AAh (a word is stored low byte first)
     jne ltf_done            ; no VGA BIOS: keep the text-character cab
 
@@ -107,9 +110,9 @@ LoadTaxiFont proc
     ; ---- 3. the cab now uses those characters and colours ----
     mov si, offset fontCh1  ; copy fontCh1 + fontCh2 (8 bytes) ...
     mov di, offset taxiCh1  ; ... over taxiCh1 + taxiCh2
-    mov cx, 8
+    mov cx, 8               ; CX = 8 bytes
     rep movsb               ; copy CX bytes from DS:SI to ES:DI
-    mov cabAttr1, A_SPRITE_YELLOW
+    mov cabAttr1, A_SPRITE_YELLOW   ; colours that suit the pictures
     mov cabAttr2, A_SPRITE_RED
 
 ltf_done:
@@ -129,20 +132,22 @@ LoadTaxiFont endp
 ;   Purpose : fill all 80 x 25 cells with blanks
 ;   Input   : BL = colour
 ;   Output  : none (all registers kept)
+;   Note    : ONE instruction (REP STOSW) fills the whole screen: it writes
+;             AX to ES:DI 2000 times and moves DI on by 2 each time.
 ; ------------------------------------------------------------------------------
 ClearScreen proc
-    push ax
+    push ax                 ; save the registers we use
     push cx
     push di
     push es
     mov ax, VIDEO_SEG       ; ES:DI = first cell of the screen
     mov es, ax
-    xor di, di
+    xor di, di              ; DI = 0 (top-left corner)
     mov al, ' '             ; AX = a blank (AL) in colour BL (AH)
     mov ah, bl
     mov cx, 2000            ; 80 x 25 = 2000 cells
     rep stosw               ; write AX to ES:[DI], DI + 2, 2000 times
-    pop es
+    pop es                  ; restore in reverse order
     pop di
     pop cx
     pop ax
@@ -154,19 +159,20 @@ ClearScreen endp
 ;   Purpose : turn a screen position into its offset in video memory
 ;   Input   : DH = row (0..24), DL = column (0..79)
 ;   Output  : DI = (row * 80 + column) * 2
+;   Example : row 2, column 5 -> (2 * 80 + 5) * 2 = 330
 ; ------------------------------------------------------------------------------
 CalcVidOfs proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     mov al, dh              ; AL = row
-    mov bl, 80
+    mov bl, 80              ; BL = 80 cells per row
     mul bl                  ; AX = AL * BL = row * 80   (8-bit MUL)
     mov bl, dl              ; BX = column
     mov bh, 0
     add ax, bx              ; AX = row * 80 + column
     shl ax, 1               ; * 2, because every cell is 2 bytes
-    mov di, ax
-    pop bx
+    mov di, ax              ; DI = the result
+    pop bx                  ; restore in reverse order
     pop ax
     ret
 CalcVidOfs endp
@@ -180,10 +186,12 @@ CalcVidOfs endp
 ;             If INT 60h could not be installed (intReady = 0), PutChar
 ;             does by hand what INT does: it pushes FLAGS and CS, and the
 ;             CALL pushes IP. Then the handler's IRET can return normally.
+;   Note    : PUSHF + PUSH CS + CALL builds the same 3 words on the stack
+;             as INT does (FLAGS, CS, IP), so IRET works for both ways.
 ; ------------------------------------------------------------------------------
 PutChar proc
     cmp intReady, 1
-    jne pch_direct
+    jne pch_direct          ; INT 60h not installed: call the handler by hand
     int 60h                 ; our interrupt (GAME_INT) draws the character
     ret
 pch_direct:
@@ -200,17 +208,17 @@ PutChar endp
 ;   Output  : none (all registers kept)
 ; ------------------------------------------------------------------------------
 FillChars proc
-    push cx
+    push cx                 ; save the registers we use
     push di
     push es
     call CalcVidOfs         ; DI = offset of the first cell
     push ax                 ; keep character + colour while AX loads ES
-    mov ax, VIDEO_SEG
+    mov ax, VIDEO_SEG       ; ES = B800h
     mov es, ax
-    pop ax
+    pop ax                  ; AX = character + colour again
     mov ch, 0               ; CX = CL = number of cells
     rep stosw               ; write AX (character + colour) CX times
-    pop es
+    pop es                  ; restore in reverse order
     pop di
     pop cx
     ret
@@ -223,9 +231,11 @@ FillChars endp
 ;             CL = field width: pads with blanks up to CL characters, so a
 ;                  longer old text is wiped out (0 = no padding)
 ;   Output  : none (all registers kept)
+;   Note    : a "0-terminated" text ends with a byte 0 (like strings in C).
+;             LODSB reads one character, STOSW writes character + colour.
 ; ------------------------------------------------------------------------------
 PrintStr proc
-    push ax
+    push ax                 ; save the registers we use
     push cx
     push si
     push di
@@ -240,7 +250,7 @@ pst_char:
     cmp al, 0
     je pst_pad              ; 0 = end of the text
     stosw                   ; character + colour to the screen, DI = DI + 2
-    inc ch
+    inc ch                  ; one more character written
     jmp pst_char
 pst_pad:
     cmp ch, cl              ; field filled up?
@@ -250,7 +260,7 @@ pst_pad:
     inc ch
     jmp pst_pad
 pst_done:
-    pop es
+    pop es                  ; restore in reverse order
     pop di
     pop si
     pop cx
@@ -269,9 +279,11 @@ PrintStr endp
 ;                (last digit first) and is pushed on the stack
 ;             3. pop the digits: now they come out first digit first
 ;             4. print the text that was built in numBuf
+;   Example : 120 / 10 = 12 rest 0,  12 / 10 = 1 rest 2,  1 / 10 = 0 rest 1
+;             pushed 0, 2, 1  ->  popped 1, 2, 0  ->  "120"
 ; ------------------------------------------------------------------------------
 PrintNum proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
@@ -284,38 +296,38 @@ PrintNum proc
     ; ---- 1. sign ----
     cmp ax, 0
     jge pn_positive         ; JGE = signed compare (JAE would be unsigned)
-    mov byte ptr [si], '-'
+    mov byte ptr [si], '-'  ; write the minus sign
     inc si
     neg ax                  ; AX = -AX, now positive
 
     ; ---- 2. digits, last digit first ----
 pn_positive:
     xor cx, cx              ; CX = number of digits
-    mov bx, 10
+    mov bx, 10              ; we divide by 10
 pn_divide:
     xor dx, dx              ; DIV BX divides DX:AX, so DX must be 0
     div bx                  ; AX = AX / 10,  DX = remainder = last digit
     push dx                 ; the stack keeps the digit
-    inc cx
+    inc cx                  ; one digit more
     cmp ax, 0
     jne pn_divide           ; repeat until nothing is left
 
     ; ---- 3. digits back from the stack, first digit first ----
 pn_store:
-    pop dx
+    pop dx                  ; DL = the next digit 0..9
     add dl, '0'             ; digit 0..9 -> character '0'..'9'
-    mov [si], dl
+    mov [si], dl            ; into the text buffer
     inc si
     loop pn_store           ; CX = CX - 1, repeat while CX is not 0
     mov byte ptr [si], 0    ; end the text with 0
 
     ; ---- 4. print it ----
-    mov si, offset numBuf
-    mov dx, numPos
+    mov si, offset numBuf   ; the finished text
+    mov dx, numPos          ; position, colour and width back
     mov bl, numAttr
     mov cl, numWidth
     call PrintStr
-    pop si
+    pop si                  ; restore in reverse order
     pop dx
     pop cx
     pop bx
@@ -332,7 +344,7 @@ PrintNum endp
 ;   How     : column = AL + (AH - length) / 2
 ; ------------------------------------------------------------------------------
 PrintCentered proc
-    push ax
+    push ax                 ; save the registers we use
     push cx
     push dx
     call StrLen             ; CX = length of the text
@@ -342,7 +354,7 @@ PrintCentered proc
     add dl, al              ; + start of the area = column of the text
     mov cl, 0               ; no padding
     call PrintStr
-    pop dx
+    pop dx                  ; restore in reverse order
     pop cx
     pop ax
     ret
@@ -357,7 +369,7 @@ PrintCentered endp
 ;   Output  : none (all registers kept)
 ; ------------------------------------------------------------------------------
 PrintLines proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
@@ -367,13 +379,13 @@ PrintLines proc
 pl_line:
     cmp byte ptr [si], 0    ; an empty line ends the block
     je pl_done
-    mov bl, bh
+    mov bl, bh              ; normal colour for this line ...
     cmp byte ptr [si], '#'  ; a heading?
     jne pl_print
     inc si                  ; yes: skip the '#' and use the heading colour
     mov bl, A_HEAD
 pl_print:
-    call PrintStr
+    call PrintStr           ; print this line
 pl_skip:
     lodsb                   ; move SI past this line (to the byte after its 0)
     cmp al, 0
@@ -381,7 +393,7 @@ pl_skip:
     inc dh                  ; the next line goes one row lower
     jmp pl_line
 pl_done:
-    pop si
+    pop si                  ; restore in reverse order
     pop dx
     pop cx
     pop bx
@@ -396,17 +408,17 @@ PrintLines endp
 ;   Output  : CX = length (the 0 is not counted)
 ; ------------------------------------------------------------------------------
 StrLen proc
-    push ax
-    push si
+    push ax                 ; LODSB changes AL
+    push si                 ; LODSB moves SI: give the caller the old SI back
     xor cx, cx              ; CX = 0 characters so far
 sl_loop:
     lodsb                   ; AL = next character
     cmp al, 0
-    je sl_done
-    inc cx
+    je sl_done              ; the end of the text
+    inc cx                  ; one character more
     jmp sl_loop
 sl_done:
-    pop si
+    pop si                  ; restore in reverse order
     pop ax
     ret
 StrLen endp
@@ -418,18 +430,18 @@ StrLen endp
 ;   Output  : DI points to the copied 0, so a second StrCopy appends to it
 ; ------------------------------------------------------------------------------
 StrCopy proc
-    push ax
+    push ax                 ; save the registers we use
     push si
 scp_loop:
     mov al, [si]            ; one character from the source ...
     mov [di], al            ; ... to the destination
     cmp al, 0
     je scp_done             ; it was the 0: finished (DI stays on it)
-    inc si
-    inc di
+    inc si                  ; next source character
+    inc di                  ; next destination byte
     jmp scp_loop
 scp_done:
-    pop si
+    pop si                  ; restore in reverse order
     pop ax
     ret
 StrCopy endp
@@ -442,7 +454,7 @@ StrCopy endp
 ;   Calls   : FillChars, PrintCentered
 ; ------------------------------------------------------------------------------
 DrawTitleBar proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
@@ -454,9 +466,9 @@ DrawTitleBar proc
     call FillChars
     mov al, 0               ; text centred across the whole width
     mov ah, 80
-    mov bl, A_TITLEBAR
+    mov bl, A_TITLEBAR      ; the same colour as the bar
     call PrintCentered
-    pop dx
+    pop dx                  ; restore in reverse order
     pop cx
     pop bx
     pop ax
@@ -470,9 +482,12 @@ DrawTitleBar endp
 ;             BL = colour. (The box itself is 2 bigger in each direction.)
 ;   Output  : none (all registers kept)
 ;   Calls   : PutChar, FillChars
+;   Picture :   +======+      top:    corner, CL lines, corner
+;               |      |      sides:  CH rows of  |  ...  |
+;               +======+      bottom: corner, CL lines, corner
 ; ------------------------------------------------------------------------------
 DrawFrame proc
-    push ax
+    push ax                 ; save the registers we use
     push cx
     push dx
     mov frRow, dh           ; keep corner and size: DX and CX change below
@@ -482,42 +497,42 @@ DrawFrame proc
     mov ah, bl              ; AH = colour of every character
 
     ; ---- top edge ----
-    mov al, BOX_TL
+    mov al, BOX_TL          ; top-left corner
     call PutChar
-    inc dl
-    mov al, BOX_HORIZ
-    mov cl, frW
+    inc dl                  ; one column to the right
+    mov al, BOX_HORIZ       ; the double line
+    mov cl, frW             ; inner width times
     call FillChars
-    add dl, frW
-    mov al, BOX_TR
+    add dl, frW             ; jump past the line
+    mov al, BOX_TR          ; top-right corner
     call PutChar
 
     ; ---- left and right edges, one row at a time ----
     mov ch, frH             ; CH = rows still to draw
 dfr_side:
-    inc dh
-    mov dl, frCol
+    inc dh                  ; the next row down
+    mov dl, frCol           ; back to the left side
     mov al, BOX_VERT
     call PutChar            ; left edge
-    add dl, frW
+    add dl, frW             ; jump over the inside ...
     inc dl
     call PutChar            ; right edge
-    dec ch
-    jnz dfr_side
+    dec ch                  ; one row less to draw
+    jnz dfr_side            ; until CH = 0
 
     ; ---- bottom edge ----
-    inc dh
+    inc dh                  ; the row below the sides
     mov dl, frCol
-    mov al, BOX_BL
+    mov al, BOX_BL          ; bottom-left corner
     call PutChar
     inc dl
-    mov al, BOX_HORIZ
+    mov al, BOX_HORIZ       ; the double line
     mov cl, frW
     call FillChars
     add dl, frW
-    mov al, BOX_BR
+    mov al, BOX_BR          ; bottom-right corner
     call PutChar
-    pop dx
+    pop dx                  ; restore in reverse order
     pop cx
     pop ax
     ret

@@ -36,7 +36,7 @@
 ;             3. copy the new player's save slot into the active block
 ; ------------------------------------------------------------------------------
 SelectPlayer proc
-    push ax
+    push ax                 ; save the registers we use
     push cx
     push si
     push di
@@ -45,22 +45,22 @@ SelectPlayer proc
 
     ; ---- 2. save the active player into its slot ----
     push ax                 ; keep the new player number
-    mov al, curPlayer
+    mov al, curPlayer       ; AL = the player who is active now
     call SlotOf             ; DI = slot of the active player
     mov si, offset taxiX    ; SI = the active block
-    mov cx, PL_SIZE
+    mov cx, PL_SIZE         ; CX = 32 bytes
     rep movsb               ; active block -> slot
 
     ; ---- 3. load the new player from its slot ----
-    pop ax
-    mov curPlayer, al
+    pop ax                  ; AL = the new player number again
+    mov curPlayer, al       ; remember who is active now
     call SlotOf             ; DI = slot of the new player
     mov si, di              ; copy from that slot ...
     mov di, offset taxiX    ; ... into the active block
-    mov cx, PL_SIZE
-    rep movsb
+    mov cx, PL_SIZE         ; CX = 32 bytes
+    rep movsb               ; slot -> active block
 selp_done:
-    pop di
+    pop di                  ; restore in reverse order
     pop si
     pop cx
     pop ax
@@ -74,10 +74,10 @@ SelectPlayer endp
 ;   Output  : DI = offset p1Save or offset p2Save
 ; ------------------------------------------------------------------------------
 SlotOf proc
-    mov di, offset p1Save
+    mov di, offset p1Save   ; guess player 1 ...
     cmp al, 0
-    je slo_done
-    mov di, offset p2Save
+    je slo_done             ; ... right: done
+    mov di, offset p2Save   ; else it is player 2
 slo_done:
     ret
 SlotOf endp
@@ -105,9 +105,11 @@ OtherSlot endp
 ;             SAFE_DIST (3) steps away from the other cab, else CF = 0.
 ;             In single player always CF = 0.
 ;   Calls   : OtherSlot
+;   Note    : the answer is a FLAG, not a register: STC sets the carry flag,
+;             CLC clears it, and the caller jumps with JC / JNC.
 ; ------------------------------------------------------------------------------
 NearOther proc
-    push ax
+    push ax                 ; save the registers we use
     push cx
     push si
     cmp numPlayers, 2
@@ -120,23 +122,23 @@ NearOther proc
     cmp bl, [si+PO_DSTX]
     jne nro_dist
     cmp bh, [si+PO_DSTY]
-    je nro_near
+    je nro_near             ; exactly the other player's target
 
     ; ---- close to the other cab?  |x - otherX| + |y - otherY| ----
 nro_dist:
     mov al, bl
-    sub al, [si+PO_X]
+    sub al, [si+PO_X]       ; AL = x - otherX
     jnc nro_x               ; no borrow: already positive
-    neg al
+    neg al                  ; negative: make it positive
 nro_x:
     mov cl, bh
-    sub cl, [si+PO_Y]
+    sub cl, [si+PO_Y]       ; CL = y - otherY
     jnc nro_y
     neg cl
 nro_y:
-    add al, cl
+    add al, cl              ; AL = distance in steps
     cmp al, SAFE_DIST
-    jb nro_near
+    jb nro_near             ; closer than 3 steps
 nro_clear:
     clc                     ; CF = 0: not near
     jmp nro_done

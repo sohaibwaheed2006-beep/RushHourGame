@@ -49,27 +49,27 @@ LABEL_COL       equ 47              ; column of the labels, e.g. "Score  :"
 VAL_COL         equ 56              ; column of the values next to the labels
 LEGEND_COL2     equ 62              ; second column of the legend
 ; side panel rows in single player
-ROW_DRIVER      equ 2
-ROW_TAXI        equ 3
-ROW_MODE        equ 4
-ROW_LEVEL       equ 5
-ROW_SCORE       equ 7
-ROW_TIME        equ 8
-ROW_TRIPS       equ 9
-ROW_FUEL        equ 10
+ROW_DRIVER      equ 2               ; driver name
+ROW_TAXI        equ 3               ; cab name
+ROW_MODE        equ 4               ; game mode
+ROW_LEVEL       equ 5               ; level
+ROW_SCORE       equ 7               ; score
+ROW_TIME        equ 8               ; time left
+ROW_TRIPS       equ 9               ; trips
+ROW_FUEL        equ 10              ; fuel gauge
 ROW_STATUS      equ 12              ; "Pick up a passenger" / "Drop off at ..."
 ROW_COMPASS     equ 13              ; "Target :  12 E   3 S"
 ROW_MSG         equ 15              ; the message line
-ROW_LEGEND      equ 17
+ROW_LEGEND      equ 17              ; the "LEGEND" heading
 MSG_WIDTH       equ 30              ; characters in the message line
 ; side panel rows in a two-player duel
-R2_MODE         equ 2
-R2_TIME         equ 3
-R2_LEVEL        equ 4
+R2_MODE         equ 2               ; game mode ("DUEL")
+R2_TIME         equ 3               ; time left (shared)
+R2_LEVEL        equ 4               ; level (shared)
 R2_P1           equ 6               ; player 1 header, its values on the 4 rows below
 R2_P2           equ 12              ; player 2 header, its values on the 4 rows below
-R2_MSG          equ 18
-R2_KEYS         equ 20
+R2_MSG          equ 18              ; the message line
+R2_KEYS         equ 20              ; "P1 ... / P2 ..." key help (2 rows)
 
 ; ---- what can be in a map cell ----------------------------------------------------
 ; codes 0..4 are stored in the map itself (cityMap),
@@ -84,10 +84,10 @@ C_PERSON        equ 6               ; waiting passenger -> crash if you drive in
 C_TAXI          equ 7               ; the active cab itself
 
 ; ---- directions (index into dirDX, dirDY and the taxi picture tables) ------------
-DIR_UP          equ 0
-DIR_RIGHT       equ 1
-DIR_DOWN        equ 2
-DIR_LEFT        equ 3
+DIR_UP          equ 0               ; dirDX = 0,  dirDY = -1
+DIR_RIGHT       equ 1               ; dirDX = +1, dirDY = 0
+DIR_DOWN        equ 2               ; dirDX = 0,  dirDY = +1
+DIR_LEFT        equ 3               ; dirDX = -1, dirDY = 0
 
 ; ---- the two cabs (values of taxiType) -----------------------------------------------
 CAB_YELLOW      equ 1               ; "flashy" : tree -4, car -2
@@ -131,9 +131,9 @@ TURN_CHANCE     equ 6               ; a traffic car turns by itself 1 time in 6
 KEYS_PER_FRAME  equ 4               ; keys handled per frame, so both players get a turn
 
 ; ---- game modes ----------------------------------------------------------------
-MODE_CAREER     equ 0
-MODE_TIME       equ 1
-MODE_ENDLESS    equ 2
+MODE_CAREER     equ 0               ; clock; every level-up gives +15 s
+MODE_TIME       equ 1               ; time attack: 40 s, every drop-off gives +8 s
+MODE_ENDLESS    equ 2               ; no clock, but one crash ends the game
 MODE_DUEL       equ 3               ; two players on one keyboard
 
 ; ---- player state block (see "the ACTIVE player" in data.inc) --------------------
@@ -162,23 +162,39 @@ END_QUIT        equ 5               ; the player pressed ESC
 ; ---- keyboard ----------------------------------------------------------------------
 SC_UP           equ 48h             ; scan codes of the arrow keys
 SC_DOWN         equ 50h             ; (arrow keys have no ASCII code, AL = 0)
-SC_LEFT         equ 4Bh
-SC_RIGHT        equ 4Dh
+SC_LEFT         equ 4Bh             ; left arrow
+SC_RIGHT        equ 4Dh             ; right arrow
 K_ESC           equ 27              ; ASCII codes
-K_ENTER         equ 13
-K_BKSP          equ 8
-K_SPACE         equ 32
+K_ENTER         equ 13              ; carriage return
+K_BKSP          equ 8               ; backspace
+K_SPACE         equ 32              ; space bar
 
 ; ---- timing (microseconds, for INT 15h / AH = 86h) ---------------------------------
 FRAME_US        equ 40000           ; 40 ms between frames
-TONE_US         equ 50000           ; 50 ms per beep
+TONE_MS         equ 50              ; 50 ms per short beep (PlayTone)
+US_PER_MS       equ 1000            ; 1 millisecond = 1000 microseconds
 
 ; ---- sound: PIT divisor = 1193180 / frequency (bigger number = lower tone) ----------
-TONE_CRASH      equ 6000            ; about 200 Hz, low
-TONE_PICK       equ 1500            ; about 800 Hz
-TONE_DROP       equ 1000            ; about 1200 Hz
-TONE_BONUS      equ 700             ; about 1700 Hz
-TONE_LEVEL      equ 500             ; about 2400 Hz, high
+; musical notes, used in the tune tables of data.inc (C4 = middle C)
+NOTE_BUZZ       equ 11932           ; 100 Hz, a low buzz for crashes
+NOTE_C3         equ 9122            ; 131 Hz
+NOTE_F3         equ 6833            ; 175 Hz
+NOTE_A3         equ 5424            ; 220 Hz
+NOTE_C4         equ 4561            ; 262 Hz
+NOTE_E4         equ 3620            ; 330 Hz
+NOTE_G4         equ 3044            ; 392 Hz
+NOTE_A4         equ 2712            ; 440 Hz
+NOTE_C5         equ 2280            ; 523 Hz
+NOTE_D5         equ 2032            ; 587 Hz
+NOTE_E5         equ 1810            ; 659 Hz
+NOTE_F5         equ 1708            ; 698 Hz
+NOTE_G5         equ 1522            ; 784 Hz
+NOTE_A5         equ 1356            ; 880 Hz
+NOTE_B5         equ 1208            ; 988 Hz
+NOTE_C6         equ 1140            ; 1047 Hz
+NOTE_E6         equ 905             ; 1319 Hz
+NOTE_G6         equ 761             ; 1568 Hz
+REST            equ 0               ; divisor 0 = silence (PlayNote only waits)
 
 ; ---- characters used for drawing (IBM PC character set, code page 437) ------------
 SYM_PERSON      equ 02h             ; smiley face  = a waiting passenger
@@ -190,9 +206,9 @@ SYM_SHADE       equ 0B1h            ; medium shade = buildings, and the cab's ch
 SYM_GAUGE_FULL  equ 0DBh            ; full block   = filled part of the fuel gauge
 SYM_GAUGE_EMPTY equ 0B0h            ; light shade  = empty part of the fuel gauge
 SYM_ARROW_UP    equ 1Eh             ; the arrow on the text-mode cab, one per direction
-SYM_ARROW_RIGHT equ 10h
-SYM_ARROW_DOWN  equ 1Fh
-SYM_ARROW_LEFT  equ 11h
+SYM_ARROW_RIGHT equ 10h             ; right
+SYM_ARROW_DOWN  equ 1Fh             ; down
+SYM_ARROW_LEFT  equ 11h             ; left
 BOX_TL          equ 0C9h            ; double-line box (DrawFrame): top-left corner
 BOX_TR          equ 0BBh            ;   top-right corner
 BOX_BL          equ 0C8h            ;   bottom-left corner
@@ -236,7 +252,7 @@ A_DEST_ALT      equ 0A0h            ; ... its other colour while blinking
 A_DEST_P1       equ 0E0h            ; duel: player 1's target (yellow, like the cab)
 A_DEST_P2       equ 0CFh            ; duel: player 2's target (red, like the cab)
 A_SPRITE_YELLOW equ 8Eh             ; taxi picture (VGA font) on the grey road
-A_SPRITE_RED    equ 8Ch
+A_SPRITE_RED    equ 8Ch             ; light red taxi picture on the grey road
 A_TAXI_YELLOW   equ 0E0h            ; text-mode cab: black on yellow
 A_TAXI_RED      equ 0CFh            ; text-mode cab: white on light red
 A_CAR_LEGEND    equ 89h             ; light blue on grey: car in the legend

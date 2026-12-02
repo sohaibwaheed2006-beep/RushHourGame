@@ -57,7 +57,7 @@ InstallGameInt proc
     mov oldIntSeg, ax
 
     ; ---- 2. SetIntVector(GAME_INT, CS, offset GameIntHandler) ----
-    mov ax, GAME_INT
+    mov ax, GAME_INT        ; AX = 60h (PUSH needs a register, not a number)
     push ax                 ; parameter 1: interrupt number
     push cs                 ; parameter 2: segment (our code segment)
     mov ax, offset GameIntHandler
@@ -65,8 +65,8 @@ InstallGameInt proc
     call SetIntVector       ; it removes the 3 parameters itself (RET 6)
 
     ; ---- 3. test: draw a marker with INT 60h, read it back ----
-    mov ax, VIDEO_SEG
-    mov es, ax
+    mov ax, VIDEO_SEG       ; ES = B800h = text video memory
+    mov es, ax              ; (a segment register is loaded through AX)
     mov bx, LAST_CELL       ; bottom-right corner of the screen
     mov word ptr es:[bx], 0720h  ; blank it first (' ' in grey)
     mov dx, 184Fh           ; DH = row 24, DL = column 79
@@ -94,16 +94,16 @@ InstallGameInt endp
 ;   Calls   : SetIntVector
 ; ------------------------------------------------------------------------------
 RemoveGameInt proc
-    push ax
+    push ax                 ; AX is used to push the parameters
     mov intReady, 0         ; PutChar stops using INT 60h
-    mov ax, GAME_INT
+    mov ax, GAME_INT        ; AX = 60h
     push ax                 ; parameter 1: interrupt number
     mov ax, oldIntSeg
     push ax                 ; parameter 2: the old segment
     mov ax, oldIntOfs
     push ax                 ; parameter 3: the old offset
-    call SetIntVector
-    pop ax
+    call SetIntVector       ; writes the entry and removes the 3 parameters
+    pop ax                  ; restore AX
     ret
 RemoveGameInt endp
 
@@ -123,9 +123,9 @@ RemoveGameInt endp
 ;   BP stays fixed, so the parameters can be found even after more PUSHes.
 ; ------------------------------------------------------------------------------
 SetIntVector proc
-    push bp
+    push bp                 ; keep the caller's BP
     mov bp, sp              ; BP = fixed point to reach the parameters
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push es
 
@@ -135,16 +135,16 @@ SetIntVector proc
     shl bx, 1
     shl bx, 1               ; ... * 4 (two shifts left) = address of its entry
     cli                     ; no interrupt may use a half-written entry
-    mov ax, [bp+4]
+    mov ax, [bp+4]          ; AX = handler offset (parameter 3)
     mov es:[bx], ax         ; first word: offset
-    mov ax, [bp+6]
+    mov ax, [bp+6]          ; AX = handler segment (parameter 2)
     mov es:[bx+2], ax       ; second word: segment
     sti                     ; interrupts allowed again
 
-    pop es
+    pop es                  ; restore in reverse order
     pop bx
     pop ax
-    pop bp
+    pop bp                  ; the caller's BP back
     ret 6                   ; return AND remove the 3 parameters (3 words = 6 bytes)
 SetIntVector endp
 
@@ -158,15 +158,15 @@ SetIntVector endp
 ;             because the caller does not expect any change.
 ; ------------------------------------------------------------------------------
 GameIntHandler proc
-    push di
+    push di                 ; a handler must keep every register
     push es
     call CalcVidOfs         ; DI = (row * 80 + col) * 2
     push ax                 ; keep character + colour while AX loads ES
-    mov ax, VIDEO_SEG
+    mov ax, VIDEO_SEG       ; ES = B800h = text video memory
     mov es, ax
-    pop ax
+    pop ax                  ; AL = character, AH = colour again
     mov es:[di], ax         ; character + colour in one word
-    pop es
+    pop es                  ; restore in reverse order
     pop di
-    iret                    ; back to the caller: pops IP, CS and FLAGS
+    iret                   ; back to the caller: pops IP, CS and FLAGS
 GameIntHandler endp

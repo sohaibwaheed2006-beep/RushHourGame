@@ -34,6 +34,9 @@
 ;    DrawTaxiCell    draws the active cab facing its current direction
 ;    DrawOtherTaxi   duel: draws the cab of the player that is not active
 ;    DrawCellAt      map cell BL,BH <- characters AL, CL in colour AH
+;
+;  REGISTER USE FOR TEXT OUTPUT (the same in all screen code)
+;    DH = row, DL = column, BL = colour, SI = text, CL = field width
 ; ==============================================================================
 
 ; ------------------------------------------------------------------------------
@@ -47,14 +50,14 @@
 ;             FillChars, PrintCentered
 ; ------------------------------------------------------------------------------
 DrawGameScreen proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
     push si
-    mov bl, A_SCREEN
+    mov bl, A_SCREEN        ; background colour of the whole screen
     call ClearScreen
-    mov si, offset txtTitleBar
+    mov si, offset txtTitleBar  ; the blue bar on row 0
     call DrawTitleBar
 
     ; ---- frame around the city and around the side panel ----
@@ -62,22 +65,22 @@ DrawGameScreen proc
     mov dl, BOARD_COL - 1
     mov ch, MAP_H           ; inside: 20 rows x 40 columns
     mov cl, MAP_W * 2
-    mov bl, A_FRAME
+    mov bl, A_FRAME         ; frame colour
     call DrawFrame
-    mov dh, 1
-    mov dl, PANEL_LEFT
-    mov ch, 20
-    mov cl, PANEL_W
+    mov dh, 1               ; the side panel frame: row 1 ...
+    mov dl, PANEL_LEFT      ; ... at the panel's left column
+    mov ch, 20              ; inside: 20 rows
+    mov cl, PANEL_W         ; inside: the panel width
     call DrawFrame
     cmp numPlayers, 2
-    jne dgs_single
+    jne dgs_single          ; single player panel
     call DrawPanel2P        ; duel: a different side panel
-    mov si, offset txtFooter2
+    mov si, offset txtFooter2   ; and a footer with both players' keys
     jmp dgs_footer
 
     ; ---- single player: separators and labels ----
 dgs_single:
-    mov dh, 6
+    mov dh, 6               ; thin lines that split the panel into parts
     call PanelSeparator
     mov dh, 11
     call PanelSeparator
@@ -85,42 +88,42 @@ dgs_single:
     call PanelSeparator
     mov dh, 16
     call PanelSeparator
-    mov bl, A_LABEL
-    mov cl, 0
-    mov dl, LABEL_COL
+    mov bl, A_LABEL         ; labels in the label colour
+    mov cl, 0               ; no padding
+    mov dl, LABEL_COL       ; all labels start in this column
     mov dh, ROW_DRIVER
-    mov si, offset lblDriver
+    mov si, offset lblDriver    ; "Driver"
     call PrintStr
     mov dh, ROW_TAXI
-    mov si, offset lblTaxi
+    mov si, offset lblTaxi      ; "Cab"
     call PrintStr
     mov dh, ROW_MODE
-    mov si, offset lblMode
+    mov si, offset lblMode      ; "Mode"
     call PrintStr
     mov dh, ROW_LEVEL
-    mov si, offset lblLevel
+    mov si, offset lblLevel     ; "Level"
     call PrintStr
     mov dh, ROW_SCORE
-    mov si, offset lblScore
+    mov si, offset lblScore     ; "Score"
     call PrintStr
     mov dh, ROW_TIME
-    mov si, offset lblTime
+    mov si, offset lblTime      ; "Time"
     call PrintStr
     mov dh, ROW_TRIPS
-    mov si, offset lblTrips
+    mov si, offset lblTrips     ; "Trips"
     call PrintStr
     mov dh, ROW_FUEL
-    mov si, offset lblFuel
+    mov si, offset lblFuel      ; "Fuel"
     call PrintStr
     mov dh, ROW_COMPASS
-    mov si, offset lblTarget
+    mov si, offset lblTarget    ; "Target"
     call PrintStr
 
     ; ---- values that stay the same for the whole shift ----
-    mov bl, A_VALUE
-    mov dl, VAL_COL
+    mov bl, A_VALUE         ; values in the value colour
+    mov dl, VAL_COL         ; all values start in this column
     mov dh, ROW_DRIVER
-    mov si, offset playerName
+    mov si, offset playerName   ; the driver's name
     call PrintStr
     mov dh, ROW_TAXI
     mov bl, A_HEAD          ; cab name in yellow ...
@@ -128,28 +131,28 @@ dgs_single:
     je dgs_cabName
     mov bl, A_WARN          ; ... or in red
 dgs_cabName:
-    call GetTaxiName
+    call GetTaxiName        ; SI = name of the cab
     call PrintStr
     mov dh, ROW_MODE
     mov bl, A_VALUE
-    call GetModeName
+    call GetModeName        ; SI = name of the game mode
     call PrintStr
-    call DrawLegend
-    mov si, offset txtFooter
+    call DrawLegend         ; the symbol list at the bottom of the panel
+    mov si, offset txtFooter    ; the single player key help
 
     ; ---- key help at the bottom (SI = the footer text) ----
 dgs_footer:
-    mov dh, 23
+    mov dh, 23              ; row 23, from column 0 ...
     mov dl, 0
-    mov cl, 80
+    mov cl, 80              ; ... 80 blanks in the footer colour
     mov al, ' '
     mov ah, A_FOOTER
     call FillChars
-    mov al, 0
+    mov al, 0               ; the text centred across all 80 columns
     mov ah, 80
     mov bl, A_FOOTER
     call PrintCentered
-    pop si
+    pop si                  ; restore in reverse order
     pop dx
     pop cx
     pop bx
@@ -165,12 +168,12 @@ DrawGameScreen endp
 ;   Calls   : PanelSeparator, PrintStr, SelectPlayer, PlayerLabels, PutChar
 ; ------------------------------------------------------------------------------
 DrawPanel2P proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
     push si
-    mov dh, 5
+    mov dh, 5               ; thin lines that split the panel into parts
     call PanelSeparator
     mov dh, 11
     call PanelSeparator
@@ -180,60 +183,60 @@ DrawPanel2P proc
     call PanelSeparator
 
     ; ---- shared values: mode, time, level ----
-    mov bl, A_LABEL
-    mov cl, 0
+    mov bl, A_LABEL         ; labels in the label colour
+    mov cl, 0               ; no padding
     mov dl, LABEL_COL
     mov dh, R2_MODE
-    mov si, offset lblMode
+    mov si, offset lblMode      ; "Mode"
     call PrintStr
     mov dh, R2_TIME
-    mov si, offset lblTime
+    mov si, offset lblTime      ; "Time"
     call PrintStr
     mov dh, R2_LEVEL
-    mov si, offset lblLevel
+    mov si, offset lblLevel     ; "Level"
     call PrintStr
-    mov bl, A_VALUE
+    mov bl, A_VALUE         ; the mode value: "DUEL"
     mov dl, VAL_COL
     mov dh, R2_MODE
     mov si, offset txtDuel
     call PrintStr
 
     ; ---- one block per player ----
-    mov al, 0
+    mov al, 0               ; player 1 active ...
     call SelectPlayer
-    mov dh, R2_P1
+    mov dh, R2_P1           ; ... its block starts on this row
     call PlayerLabels
-    mov al, 1
+    mov al, 1               ; player 2 active ...
     call SelectPlayer
-    mov dh, R2_P2
+    mov dh, R2_P2           ; ... its block starts on this row
     call PlayerLabels
 
     ; ---- who uses which keys: "P1" / "P2" in the cab's colour ----
     mov dh, R2_KEYS
     mov dl, LABEL_COL
-    mov al, 'P'
-    mov ah, A_TAXI_YELLOW
+    mov al, 'P'             ; "P" ...
+    mov ah, A_TAXI_YELLOW   ; ... in the yellow cab's colour
     call PutChar
     inc dl
-    mov al, '1'
+    mov al, '1'             ; "1"
     call PutChar
-    mov dl, LABEL_COL + 3
+    mov dl, LABEL_COL + 3   ; then player 1's keys
     mov bl, A_LABEL
     mov cl, 0
     mov si, offset txtKeysP1
     call PrintStr
-    inc dh
+    inc dh                  ; the next row: player 2
     mov dl, LABEL_COL
-    mov al, 'P'
-    mov ah, A_TAXI_RED
+    mov al, 'P'             ; "P" ...
+    mov ah, A_TAXI_RED      ; ... in the red cab's colour
     call PutChar
     inc dl
-    mov al, '2'
+    mov al, '2'             ; "2"
     call PutChar
-    mov dl, LABEL_COL + 3
+    mov dl, LABEL_COL + 3   ; then player 2's keys
     mov si, offset txtKeysP2
     call PrintStr
-    pop si
+    pop si                  ; restore in reverse order
     pop dx
     pop cx
     pop bx
@@ -250,49 +253,49 @@ DrawPanel2P endp
 ;   Calls   : PutChar, PrintStr
 ; ------------------------------------------------------------------------------
 PlayerLabels proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
     push si
     mov dl, LABEL_COL
     mov al, taxiCh1[1]      ; the player's cab, facing right
-    mov ah, taxiAttr
-    call PutChar
+    mov ah, taxiAttr        ; in the cab's colour
+    call PutChar            ; left half of the picture
     inc dl
     mov al, taxiCh2[1]
-    call PutChar
-    add dl, 2
-    mov si, offset txtPlayer1
+    call PutChar            ; right half of the picture
+    add dl, 2               ; one blank, then the header text
+    mov si, offset txtPlayer1   ; "PLAYER 1" in yellow ...
     mov bl, A_HEAD
     cmp curPlayer, 0
     je plb_head
-    mov si, offset txtPlayer2
+    mov si, offset txtPlayer2   ; ... or "PLAYER 2" in red
     mov bl, A_WARN
 plb_head:
-    mov cl, 0
+    mov cl, 0               ; no padding
     call PrintStr
-    add dl, 10
-    mov si, offset playerName
+    add dl, 10              ; after the header text ...
+    mov si, offset playerName   ; ... the player's name
     mov bl, A_VALUE
     call PrintStr
 
     ; ---- the 4 labels on the rows below ----
-    mov dl, LABEL_COL
+    mov dl, LABEL_COL       ; back to the label column
     mov bl, A_LABEL
     inc dh
-    mov si, offset lblScore
+    mov si, offset lblScore     ; "Score"
     call PrintStr
     inc dh
-    mov si, offset lblTrips
+    mov si, offset lblTrips     ; "Trips"
     call PrintStr
     inc dh
-    mov si, offset lblFuel
+    mov si, offset lblFuel      ; "Fuel"
     call PrintStr
     inc dh
-    mov si, offset lblTarget
+    mov si, offset lblTarget    ; "Target"
     call PrintStr
-    pop si
+    pop si                  ; restore in reverse order
     pop dx
     pop cx
     pop bx
@@ -308,21 +311,21 @@ PlayerLabels endp
 ;   Calls   : PutChar, FillChars
 ; ------------------------------------------------------------------------------
 PanelSeparator proc
-    push ax
+    push ax                 ; save the registers we use
     push cx
     push dx
-    mov ah, A_FRAME
-    mov dl, PANEL_LEFT
+    mov ah, A_FRAME         ; the same colour as the frame
+    mov dl, PANEL_LEFT      ; start on the panel's left border
     mov al, SEP_LEFT        ; joint on the left border
     call PutChar
     inc dl
     mov al, SEP_LINE        ; thin line across the panel
     mov cl, PANEL_W
     call FillChars
-    add dl, PANEL_W
+    add dl, PANEL_W         ; jump to the right border
     mov al, SEP_RIGHT       ; joint on the right border
     call PutChar
-    pop dx
+    pop dx                  ; restore in reverse order
     pop cx
     pop ax
     ret
@@ -337,12 +340,12 @@ PanelSeparator endp
 ;   Calls   : PrintStr, LegendItem
 ; ------------------------------------------------------------------------------
 DrawLegend proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
     push si
-    mov dh, ROW_LEGEND
+    mov dh, ROW_LEGEND      ; the heading of the legend
     mov dl, LABEL_COL
     mov si, offset lblLegend
     mov bl, A_DIM
@@ -351,14 +354,14 @@ DrawLegend proc
 
     ; ---- row 1: passenger, target ----
     inc dh
-    mov dl, LABEL_COL
-    mov al, SYM_PERSON
+    mov dl, LABEL_COL       ; left item
+    mov al, SYM_PERSON      ; smiley + blank
     mov cl, ' '
     mov ah, A_PERSON
     mov si, offset lgPassenger
     call LegendItem
-    mov dl, LEGEND_COL2
-    mov al, SYM_TARGET1
+    mov dl, LEGEND_COL2     ; right item
+    mov al, SYM_TARGET1     ; "> <"
     mov cl, SYM_TARGET2
     mov ah, A_DEST
     mov si, offset lgTarget
@@ -367,13 +370,13 @@ DrawLegend proc
     ; ---- row 2: traffic, tree ----
     inc dh
     mov dl, LABEL_COL
-    mov al, SYM_CAR
+    mov al, SYM_CAR         ; two small squares
     mov cl, SYM_CAR
     mov ah, A_CAR_LEGEND
     mov si, offset lgTraffic
     call LegendItem
     mov dl, LEGEND_COL2
-    mov al, SYM_TREE
+    mov al, SYM_TREE        ; club symbol
     mov cl, ' '
     mov ah, A_TREE
     mov si, offset lgTree
@@ -382,13 +385,13 @@ DrawLegend proc
     ; ---- row 3: bonus, fuel ----
     inc dh
     mov dl, LABEL_COL
-    mov al, '$'
+    mov al, '$'             ; bonus cash
     mov cl, ' '
     mov ah, A_BONUS
     mov si, offset lgBonus
     call LegendItem
     mov dl, LEGEND_COL2
-    mov al, 'F'
+    mov al, 'F'             ; fuel station
     mov cl, ' '
     mov ah, A_FUEL
     mov si, offset lgFuel
@@ -397,7 +400,7 @@ DrawLegend proc
     ; ---- row 4: building, your cab ----
     inc dh
     mov dl, LABEL_COL
-    mov al, SYM_SHADE
+    mov al, SYM_SHADE       ; shaded block = building
     mov cl, SYM_SHADE
     mov ah, A_BUILDING
     mov si, offset lgBuilding
@@ -408,7 +411,7 @@ DrawLegend proc
     mov ah, taxiAttr
     mov si, offset lgYou
     call LegendItem
-    pop si
+    pop si                  ; restore in reverse order
     pop dx
     pop cx
     pop bx
@@ -425,7 +428,7 @@ DrawLegend endp
 ;   Calls   : PutChar, PrintStr
 ; ------------------------------------------------------------------------------
 LegendItem proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
@@ -435,9 +438,9 @@ LegendItem proc
     call PutChar            ; second character
     add dl, 2               ; one blank, then the name
     mov bl, A_LABEL
-    mov cl, 0
+    mov cl, 0               ; no padding
     call PrintStr
-    pop dx
+    pop dx                  ; restore in reverse order
     pop cx
     pop bx
     pop ax
@@ -456,7 +459,7 @@ LegendItem endp
 ;             Every tile = 2 STOSW (2 characters with their colour).
 ; ------------------------------------------------------------------------------
 DrawBoard proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push dx
@@ -485,15 +488,15 @@ brd_col:
     stosw                   ; first character + colour
     mov al, cl
     stosw                   ; second character + colour
-    inc si
-    inc bl
+    inc si                  ; next map cell
+    inc bl                  ; x + 1
     cmp bl, MAP_W
     jb brd_col              ; next column
-    inc bh
+    inc bh                  ; y + 1
     cmp bh, MAP_H
     jb brd_row              ; next row
     call DrawEntities       ; everything that moves, on top
-    pop es
+    pop es                  ; restore in reverse order
     pop di
     pop si
     pop dx
@@ -512,80 +515,80 @@ DrawBoard endp
 ;   Order   : targets, passengers, traffic cars, cabs (cabs last = on top)
 ; ------------------------------------------------------------------------------
 DrawEntities proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push si
 
     ; ---- the active player's target (only while carrying someone) ----
     cmp carrying, 0
-    je de_target2
-    mov bl, dstX
+    je de_target2           ; nobody in the cab: no target
+    mov bl, dstX            ; BL,BH = the target cell
     mov bh, dstY
-    mov al, SYM_TARGET1
+    mov al, SYM_TARGET1     ; "> <"
     mov cl, SYM_TARGET2
-    mov ah, destAttr
+    mov ah, destAttr        ; the player's target colour
     call TargetAttr         ; blinking colour
     call DrawCellAt
 
     ; ---- duel: the other player's target ----
 de_target2:
     cmp numPlayers, 2
-    jne de_people
-    call OtherSlot
+    jne de_people           ; single player: no second target
+    call OtherSlot          ; SI = the other player's block
     cmp byte ptr [si+PO_CARRY], 0
-    je de_people
-    mov bl, [si+PO_DSTX]
+    je de_people            ; the other cab is empty
+    mov bl, [si+PO_DSTX]    ; its target cell
     mov bh, [si+PO_DSTY]
     mov al, SYM_TARGET1
     mov cl, SYM_TARGET2
-    mov ah, [si+PO_DATTR]
+    mov ah, [si+PO_DATTR]   ; its target colour
     call TargetAttr
     call DrawCellAt
 
     ; ---- waiting passengers ----
 de_people:
-    xor si, si
+    xor si, si              ; SI = passenger slot 0
 de_paLoop:
     cmp si, PASS_MAX
-    jae de_cars
+    jae de_cars             ; all slots done
     cmp paOn[si], 0
-    je de_paNext
-    mov bl, paX[si]
+    je de_paNext            ; empty slot
+    mov bl, paX[si]         ; where this passenger stands
     mov bh, paY[si]
-    mov al, SYM_PERSON
+    mov al, SYM_PERSON      ; smiley + blank
     mov cl, ' '
     mov ah, A_PERSON
     call DrawCellAt
 de_paNext:
-    inc si
+    inc si                  ; the next slot
     jmp de_paLoop
 
     ; ---- traffic cars ----
 de_cars:
-    xor si, si
+    xor si, si              ; SI = car number 0
 de_carLoop:
-    mov al, npcCount
+    mov al, npcCount        ; AX = number of cars
     mov ah, 0
     cmp si, ax
-    jae de_taxi
-    mov bl, npcX[si]
+    jae de_taxi             ; all cars drawn
+    mov bl, npcX[si]        ; where this car is
     mov bh, npcY[si]
-    mov al, SYM_CAR
+    mov al, SYM_CAR         ; two small squares
     mov cl, SYM_CAR
     mov ah, npcColor[si]    ; every car has its own colour
     call DrawCellAt
-    inc si
+    inc si                  ; the next car
     jmp de_carLoop
 
     ; ---- the cab(s), last = on top ----
 de_taxi:
-    call DrawTaxiCell
+    call DrawTaxiCell       ; the active cab
     cmp numPlayers, 2
     jne de_done
-    call DrawOtherTaxi
+    call DrawOtherTaxi      ; duel: the other cab too
 de_done:
-    pop si
+    pop si                  ; restore in reverse order
     pop cx
     pop bx
     pop ax
@@ -604,7 +607,7 @@ DrawEntities endp
 ;             4. a traffic car  5. a cab      (each one paints over the last)
 ; ------------------------------------------------------------------------------
 RedrawCell proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push si
@@ -614,30 +617,30 @@ RedrawCell proc
     mov al, cityMap[si]     ; AL = tile code
     mov ah, 0
     mov si, ax              ; SI = tile code = table index
-    mov al, tileCh1[si]
-    mov cl, tileCh2[si]
-    mov ah, tileAttr[si]
+    mov al, tileCh1[si]     ; left character of this tile
+    mov cl, tileCh2[si]     ; right character
+    mov ah, tileAttr[si]    ; colour
     call DrawCellAt
 
     ; ---- 2. the target(s) ----
     cmp carrying, 0
-    je rc_target2
-    cmp bl, dstX
+    je rc_target2           ; no passenger: no target
+    cmp bl, dstX            ; is this cell the target?
     jne rc_target2
     cmp bh, dstY
     jne rc_target2
-    mov al, SYM_TARGET1
+    mov al, SYM_TARGET1     ; yes: draw "> <"
     mov cl, SYM_TARGET2
     mov ah, destAttr
-    call TargetAttr
+    call TargetAttr         ; in its blinking colour
     call DrawCellAt
 rc_target2:
     cmp numPlayers, 2
-    jne rc_people
-    call OtherSlot
+    jne rc_people           ; single player: only one target
+    call OtherSlot          ; SI = the other player's block
     cmp byte ptr [si+PO_CARRY], 0
-    je rc_people
-    cmp bl, [si+PO_DSTX]
+    je rc_people            ; the other cab is empty
+    cmp bl, [si+PO_DSTX]    ; is this cell its target?
     jne rc_people
     cmp bh, [si+PO_DSTY]
     jne rc_people
@@ -649,62 +652,62 @@ rc_target2:
 
     ; ---- 3. a waiting passenger ----
 rc_people:
-    xor si, si
+    xor si, si              ; SI = passenger slot 0
 rc_paLoop:
     cmp si, PASS_MAX
-    jae rc_cars
+    jae rc_cars             ; all slots checked
     cmp paOn[si], 0
-    je rc_paNext
-    cmp bl, paX[si]
+    je rc_paNext            ; empty slot
+    cmp bl, paX[si]         ; does this passenger stand here?
     jne rc_paNext
     cmp bh, paY[si]
     jne rc_paNext
-    mov al, SYM_PERSON
+    mov al, SYM_PERSON      ; yes: draw the smiley
     mov cl, ' '
     mov ah, A_PERSON
     call DrawCellAt
 rc_paNext:
-    inc si
+    inc si                  ; the next slot
     jmp rc_paLoop
 
     ; ---- 4. a traffic car ----
 rc_cars:
-    xor si, si
+    xor si, si              ; SI = car number 0
 rc_carLoop:
-    mov al, npcCount
+    mov al, npcCount        ; AX = number of cars
     mov ah, 0
     cmp si, ax
-    jae rc_taxi
-    cmp bl, npcX[si]
+    jae rc_taxi             ; all cars checked
+    cmp bl, npcX[si]        ; is this car here?
     jne rc_carNext
     cmp bh, npcY[si]
     jne rc_carNext
-    mov al, SYM_CAR
+    mov al, SYM_CAR         ; yes: draw it
     mov cl, SYM_CAR
     mov ah, npcColor[si]
     call DrawCellAt
 rc_carNext:
-    inc si
+    inc si                  ; the next car
     jmp rc_carLoop
 
     ; ---- 5. the cab(s) ----
 rc_taxi:
-    cmp bl, taxiX
+    cmp bl, taxiX           ; is the active cab here?
     jne rc_taxi2
     cmp bh, taxiY
     jne rc_taxi2
-    call DrawTaxiCell
+    call DrawTaxiCell       ; yes: draw it on top
 rc_taxi2:
     cmp numPlayers, 2
     jne rc_done
-    call OtherSlot
+    call OtherSlot          ; duel: is the other cab here?
     cmp bl, [si+PO_X]
     jne rc_done
     cmp bh, [si+PO_Y]
     jne rc_done
-    call DrawOtherTaxi
+    call DrawOtherTaxi      ; yes: draw it on top
 rc_done:
-    pop si
+    pop si                  ; restore in reverse order
     pop cx
     pop bx
     pop ax
@@ -720,24 +723,24 @@ RedrawCell endp
 ;   Calls   : RedrawCell, OtherSlot
 ; ------------------------------------------------------------------------------
 RedrawTargets proc
-    push bx
+    push bx                 ; save the registers we use
     push si
     cmp carrying, 0
-    je rdt_other
-    mov bl, dstX
+    je rdt_other            ; the active cab has no target
+    mov bl, dstX            ; repaint the active player's target
     mov bh, dstY
     call RedrawCell
 rdt_other:
     cmp numPlayers, 2
     jne rdt_done
-    call OtherSlot
+    call OtherSlot          ; SI = the other player's block
     cmp byte ptr [si+PO_CARRY], 0
-    je rdt_done
-    mov bl, [si+PO_DSTX]
+    je rdt_done             ; the other cab has no target
+    mov bl, [si+PO_DSTX]    ; repaint the other player's target
     mov bh, [si+PO_DSTY]
     call RedrawCell
 rdt_done:
-    pop si
+    pop si                  ; restore in reverse order
     pop bx
     ret
 RedrawTargets endp
@@ -755,11 +758,11 @@ TargetAttr proc
     cmp blinkOn, 0
     je tga_done             ; first half second: own colour
     cmp ah, A_DEST
-    jne tga_green
-    mov ah, A_DEST_ALT
+    jne tga_green           ; a player colour (duel)
+    mov ah, A_DEST_ALT      ; green -> light green
     jmp tga_done
 tga_green:
-    mov ah, A_DEST
+    mov ah, A_DEST          ; player colour -> green
 tga_done:
     ret
 TargetAttr endp
@@ -772,20 +775,20 @@ TargetAttr endp
 ;   Calls   : DrawCellAt
 ; ------------------------------------------------------------------------------
 DrawTaxiCell proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push si
     mov al, taxiDir         ; SI = direction = index into the picture tables
     mov ah, 0
     mov si, ax
-    mov al, taxiCh1[si]
-    mov cl, taxiCh2[si]
-    mov ah, taxiAttr
-    mov bl, taxiX
+    mov al, taxiCh1[si]     ; left half of the cab picture
+    mov cl, taxiCh2[si]     ; right half
+    mov ah, taxiAttr        ; the cab's colour
+    mov bl, taxiX           ; where the cab is
     mov bh, taxiY
     call DrawCellAt
-    pop si
+    pop si                  ; restore in reverse order
     pop cx
     pop bx
     pop ax
@@ -801,7 +804,7 @@ DrawTaxiCell endp
 ;   Calls   : OtherSlot, DrawCellAt
 ; ------------------------------------------------------------------------------
 DrawOtherTaxi proc
-    push ax
+    push ax                 ; save the registers we use
     push bx
     push cx
     push si
@@ -810,13 +813,13 @@ DrawOtherTaxi proc
     mov al, [si+PO_DIR]     ; DI = its direction = picture index
     mov ah, 0
     mov di, ax
-    mov bl, [si+PO_X]
+    mov bl, [si+PO_X]       ; where that cab is
     mov bh, [si+PO_Y]
-    mov ah, [si+PO_ATTR]
-    mov al, taxiCh1[di]
-    mov cl, taxiCh2[di]
+    mov ah, [si+PO_ATTR]    ; its colour
+    mov al, taxiCh1[di]     ; left half of the picture
+    mov cl, taxiCh2[di]     ; right half
     call DrawCellAt
-    pop di
+    pop di                  ; restore in reverse order
     pop si
     pop cx
     pop bx
@@ -834,14 +837,14 @@ DrawOtherTaxi endp
 ;   How     : screen row = BOARD_ROW + y, screen column = BOARD_COL + 2 * x
 ; ------------------------------------------------------------------------------
 DrawCellAt proc
-    push ax
+    push ax                 ; save the registers we use
     push dx
     push di
     push es
     mov dh, bh              ; screen row = BOARD_ROW + y
     add dh, BOARD_ROW
     mov dl, bl              ; screen col = BOARD_COL + 2 * x
-    shl dl, 1
+    shl dl, 1               ; x * 2 (SHL by 1 = multiply by 2)
     add dl, BOARD_COL
     call CalcVidOfs         ; DI = offset in video memory
     push ax                 ; keep characters + colour while AX loads ES
@@ -851,7 +854,7 @@ DrawCellAt proc
     stosw                   ; left character + colour
     mov al, cl
     stosw                   ; right character + colour
-    pop es
+    pop es                  ; restore in reverse order
     pop di
     pop dx
     pop ax
