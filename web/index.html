@@ -1,0 +1,90 @@
+<!doctype html>
+<!--
+  Rush Hour - City Taxi : web page
+    style.css     look of the page
+    play.js       starts the game in DOSBox (js-dos)
+    RUSHHOUR.EXE  the game itself (built from src/)
+    favicon.svg   the taxi icon in the browser tab
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rush Hour - City Taxi</title>
+  <meta name="description" content="Rush Hour: City Taxi - a taxi game written in 8086 assembly, running in your browser through DOSBox.">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/js-dos@8.5.3/dist/js-dos.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="wrap">
+
+    <!-- ===== title ===== -->
+    <header>
+      <h1>RUSH HOUR</h1>
+      <p class="tag">~ city taxi ~ &nbsp;a game written in 8086 assembly</p>
+      <div class="road"></div>
+    </header>
+
+    <!-- ===== the game (play.js starts DOSBox in #dos) ===== -->
+    <div class="screen"><div id="dos"></div></div>
+    <p class="hint">Click the game screen once so it receives your keyboard. Press the full-screen button for a bigger view.</p>
+
+    <!-- ===== how to play ===== -->
+    <section class="grid">
+      <div class="card">
+        <h2>CONTROLS</h2>
+        <ul>
+          <li><kbd>&larr;</kbd><kbd>&rarr;</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive</li>
+          <li><kbd>SPACE</kbd> pick up / drop off</li>
+          <li><kbd>P</kbd> pause &nbsp; <kbd>M</kbd> sound</li>
+          <li><kbd>ESC</kbd> end the shift</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2>TWO-PLAYER DUEL</h2>
+        <ul>
+          <li><span class="p1">Player 1</span> yellow cab</li>
+          <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive &nbsp; <kbd>SPACE</kbd> pick/drop</li>
+          <li><span class="p2">Player 2</span> red cab</li>
+          <li><kbd>&larr;</kbd><kbd>&rarr;</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd> drive &nbsp; <kbd>ENTER</kbd> pick/drop</li>
+          <li>Your target blinks in your cab's colour</li>
+          <li>Same city, same passengers. Most points when time is up wins!</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2>SCORING</h2>
+        <ul>
+          <li><span class="plus">+10</span> passenger dropped off</li>
+          <li><span class="plus">+5</span> tip for a drop-off under 20 s</li>
+          <li><span class="plus">+10</span> bonus cash <b>$</b></li>
+          <li><span class="minus">-5</span> pedestrian hit</li>
+          <li><span class="minus">-2 / -4</span> tree, <span class="minus">-2 / -3</span> car (yellow / red cab)</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2>RULES</h2>
+        <ul>
+          <li>Every shift starts with <b>20</b> points of fare money</li>
+          <li>Stand <b>next to</b> a passenger to pick them up</li>
+          <li>Stand <b>on</b> your blinking target to drop them off</li>
+          <li>Every move burns fuel, refill at <b>F</b> stations</li>
+          <li>3 drop-offs = level up, more traffic</li>
+          <li>Game over: time up, empty tank or score below 0</li>
+        </ul>
+      </div>
+    </section>
+
+    <footer>
+      COAL semester project &middot; 8086 assembly (emu8086) &middot; by Muhammad Sohaib &amp; Muntaha Hammad
+      <br>Runs in your browser with <a href="https://js-dos.com" target="_blank" rel="noopener">js-dos</a> (DOSBox).
+    </footer>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/js-dos@8.5.3/dist/js-dos.js"></script>
+  <script src="play.js"></script>
+</body>
+</html>

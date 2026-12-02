@@ -1,0 +1,6 @@
+# emu8086's editor needs Windows line endings
+*.asm text eol=crlf
+*.inc text eol=crlf
+*.EXE binary
+*.exe binary
+*.png binary

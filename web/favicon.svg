@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#0b0f1a"/>
+  <!-- roof sign -->
+  <rect x="24" y="9" width="16" height="7" rx="2" fill="#ffd23f" stroke="#111" stroke-width="1.5"/>
+  <!-- cabin -->
+  <path d="M15 31 L21 18 H43 L50 31 Z" fill="#ffd23f" stroke="#111" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M21 30 L25 21 H31 V30 Z M34 30 V21 H41 L45 30 Z" fill="#1d2b44"/>
+  <!-- body -->
+  <rect x="5" y="30" width="54" height="17" rx="5" fill="#ffd23f" stroke="#111" stroke-width="2"/>
+  <!-- checker stripe -->
+  <g fill="#111">
+    <rect x="8" y="35" width="4" height="4"/><rect x="16" y="35" width="4" height="4"/>
+    <rect x="24" y="35" width="4" height="4"/><rect x="32" y="35" width="4" height="4"/>
+    <rect x="40" y="35" width="4" height="4"/><rect x="48" y="35" width="4" height="4"/>
+    <rect x="12" y="39" width="4" height="4"/><rect x="20" y="39" width="4" height="4"/>
+    <rect x="28" y="39" width="4" height="4"/><rect x="36" y="39" width="4" height="4"/>
+    <rect x="44" y="39" width="4" height="4"/><rect x="52" y="39" width="4" height="4"/>
+  </g>
+  <!-- lights -->
+  <rect x="54" y="32" width="4" height="4" rx="1" fill="#fff6c2"/>
+  <rect x="6" y="32" width="3" height="4" rx="1" fill="#ff5d5d"/>
+  <!-- wheels -->
+  <circle cx="18" cy="48" r="7" fill="#111"/><circle cx="18" cy="48" r="3" fill="#9aa3b5"/>
+  <circle cx="46" cy="48" r="7" fill="#111"/><circle cx="46" cy="48" r="3" fill="#9aa3b5"/>
+</svg>

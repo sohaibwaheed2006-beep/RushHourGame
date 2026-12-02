@@ -1,0 +1,22 @@
+# emu8086 build leftovers
+*.~asm
+*.debug
+*.symbol
+*.list
+*.binf
+MyBuild/
+
+# saved high scores
+RHSCORES.DAT
+
+# temporary build file
+web/_build_fasm.asm
+
+# project documents (report, proposal, guide, viva) stay local
+docs/*.docx
+docs/*.pdf
+
+# editor / OS
+.vscode/
+Thumbs.db
+__pycache__/
