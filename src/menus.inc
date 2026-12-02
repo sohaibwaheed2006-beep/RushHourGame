@@ -87,17 +87,11 @@ MainMenu proc
     call GetDiffName        ; SI = "EASY" / "MEDIUM" / "HARD"
     call PrintStr
 
-    ; ---- hint inside the box, credits at the bottom ----
+    ; ---- hint inside the box ----
     mov si, offset mnuHint  ; "Press 1 - 6 to choose"
     mov dh, 18
     mov al, 23              ; centred inside the box (columns 23..56)
     mov ah, 34
-    mov bl, A_DIM
-    call PrintCentered
-    mov si, offset txtAuthor    ; the credits line
-    mov dh, 23
-    mov al, 0               ; centred across the whole screen
-    mov ah, 80
     mov bl, A_DIM
     call PrintCentered
 

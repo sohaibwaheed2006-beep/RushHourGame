@@ -69,6 +69,11 @@ h1 {
    We keep 1 (Pause) and 8 (Volume) and hide the rest. */
 .settings-frame > :not(:nth-child(1)):not(:nth-child(8)) { display: none !important; }
 .settings-frame > :nth-child(8) { margin-top: 1rem; }
+
+/* js-dos sidebar: hide the TURBO (emulator speed) button and the
+   "100%" CPU speed readout under it - the game runs at normal speed. */
+.jsdos-rso .sidebar .turbo,
+.jsdos-rso .sidebar .cycles { display: none !important; }
 .hint { text-align: center; color: var(--muted); font-size: 13px; margin: 12px 0 0; }
 
 /* ---- info cards ---- */

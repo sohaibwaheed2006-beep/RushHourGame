@@ -24,7 +24,6 @@ banner3      db  "| |_) || | | |\___ \ | |_| |   | |_| || | | || | | || |_) |", 
 banner4      db  "|  _ < | |_| | ___) ||  _  |   |  _  || |_| || |_| ||  _ < ", 0
 banner5      db  "|_| \_\ \___/ |____/ |_| |_|   |_| |_| \___/  \___/ |_| \_", 5Ch, 0  ; 5Ch = '\'
 txtSubtitle  db  "~  C I T Y   T A X I  ~", 0
-txtAuthor    db  "COAL Semester Project  -  Muhammad Sohaib & Muntaha Hammad", 0
 
 ; ---- main menu ------------------------------------------------------------------
 mnuNew       db  "[1]  Start a new shift", 0
