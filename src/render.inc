@@ -16,10 +16,21 @@
 ;      traffic car and the cab last, so the cab is always on top.
 ;    * Look-up tables: the tile code is used as an index into tileCh1,
 ;      tileCh2 and tileAttr, so there is no CMP chain per tile.
+;    * Road and building cells use their own picture number from cellLook
+;      instead of the tile code. BuildLooks chooses those numbers once at
+;      the start by looking at the neighbours of every cell (lane lines,
+;      roofs, front walls). Without a VGA card cellLook = the tile codes.
+;    * Cars and cabs: the direction is the index into the character tables
+;      (carCh1, taxiCh1 ...), so each one is drawn facing the way it drives.
 ;    * DrawBoard writes the tiles with STOSW (ES = video memory) because it
 ;      goes through all 400 cells; single cells use DrawCellAt.
 ;
 ;  PROCEDURES
+;    BuildLooks      chooses the picture of every road and building cell
+;    RoadLook        AL = plain road or a road with a lane line, for cell BL,BH
+;    WallLook        AL = the roof or front wall picture for building cell BL,BH
+;    LaneSide        CF = 1 if cell BL,BH is one lane of a two-lane road
+;    TemplateAt      AL = city plan code next to cell BL,BH (C_WALL outside)
 ;    DrawGameScreen  everything on the game screen that never changes
 ;    DrawPanel2P     fixed parts of the side panel in a duel
 ;    PlayerLabels    player header (cab + PLAYER n + name) and labels, from row DH
@@ -38,6 +49,236 @@
 ;  REGISTER USE FOR TEXT OUTPUT (the same in all screen code)
 ;    DH = row, DL = column, BL = colour, SI = text, CL = field width
 ; ==============================================================================
+
+; ------------------------------------------------------------------------------
+; BuildLooks
+;   Purpose : choose the picture of every road and building cell, once at
+;             the start of the program (roads and buildings never change)
+;   Input   : none (reads vgaOn and cityTemplate)
+;   Output  : none (all registers kept). cellLook is filled.
+;   Calls   : RoadLook, WallLook
+;   Steps   : 1. copy cityTemplate into cellLook: every cell keeps its own
+;                code. That is all plain text mode needs.
+;             2. VGA only: go through all cells, row after row, and ask
+;                RoadLook / WallLook for the picture of each road and
+;                building cell. The fuel station keeps its code.
+; ------------------------------------------------------------------------------
+BuildLooks proc
+    push ax                 ; save the registers we use
+    push bx
+    push cx
+    push si
+    push di
+
+    ; ---- 1. start with the codes of the city plan ----
+    mov si, offset cityTemplate ; copy 400 bytes: cityTemplate -> cellLook
+    mov di, offset cellLook
+    mov cx, MAP_SIZE
+    rep movsb               ; copy CX bytes from DS:SI to ES:DI
+    cmp vgaOn, 0
+    je bl_done              ; no VGA card: the codes are the pictures
+
+    ; ---- 2. VGA: a picture for every road and building cell ----
+    xor si, si              ; SI = map index 0..399
+    mov cl, 0               ; CL = colour set of the current block (WallLook)
+    mov bh, 0               ; BH = y
+bl_row:
+    mov bl, 0               ; BL = x
+bl_cell:
+    mov al, cityTemplate[si]    ; AL = what the city plan has here
+    cmp al, C_WALL
+    je bl_wall
+    cmp al, C_FREE
+    jne bl_next             ; the fuel station keeps its code
+    call RoadLook           ; road: AL = plain or with a lane line
+    jmp bl_store
+bl_wall:
+    call WallLook           ; building: AL = a roof or a front wall
+bl_store:
+    mov cellLook[si], al
+bl_next:
+    inc si                  ; the next cell
+    inc bl                  ; x + 1
+    cmp bl, MAP_W
+    jb bl_cell
+    inc bh                  ; y + 1
+    cmp bh, MAP_H
+    jb bl_row
+bl_done:
+    pop di                  ; restore in reverse order
+    pop si
+    pop cx
+    pop bx
+    pop ax
+    ret
+BuildLooks endp
+
+; ------------------------------------------------------------------------------
+; RoadLook
+;   Purpose : the picture of a road cell: plain road, or one lane of a
+;             two-lane road with a lane line on the side of the other lane
+;   Input   : BL = x, BH = y (a road cell)
+;   Output  : AL = picture number (C_FREE or LOOK_LANE_B/T/R/L)
+;   Calls   : LaneSide
+;   Note    : DX holds one step as DL = dx, DH = dy; 0FFh = -1, so
+;             0FF00h = one row up and 00FFh = one column to the left.
+; ------------------------------------------------------------------------------
+RoadLook proc
+    push dx                 ; save the register we use (AL is the result)
+    mov al, LOOK_LANE_B     ; the other lane below: line along the bottom
+    mov dx, 0100h           ;   DH = +1, DL = 0
+    call LaneSide
+    jc rl_done
+    mov al, LOOK_LANE_T     ; the other lane above: line along the top
+    mov dx, 0FF00h          ;   DH = -1, DL = 0
+    call LaneSide
+    jc rl_done
+    mov al, LOOK_LANE_R     ; the other lane on the right
+    mov dx, 0001h           ;   DH = 0, DL = +1
+    call LaneSide
+    jc rl_done
+    mov al, LOOK_LANE_L     ; the other lane on the left
+    mov dx, 00FFh           ;   DH = 0, DL = -1
+    call LaneSide
+    jc rl_done
+    mov al, C_FREE          ; none of them: a plain road
+rl_done:
+    pop dx
+    ret
+RoadLook endp
+
+; ------------------------------------------------------------------------------
+; LaneSide
+;   Purpose : is cell BL,BH one lane of a two-lane road whose other lane is
+;             one step in direction DL,DH?
+;   Input   : BL = x, BH = y, DL = dx, DH = dy (one step: -1, 0 or +1)
+;   Output  : CF = 1 yes, CF = 0 no (all registers kept)
+;   Calls   : TemplateAt
+;   Rules   : yes when there is road 1 step that way, but no road 1 step
+;             the other way and no road 2 steps that way (exactly 2 lanes)
+;   How     : NEG turns +1 into -1 and back; SHL by 1 doubles a step
+;             (-1 = 0FFh becomes 0FEh = -2)
+; ------------------------------------------------------------------------------
+LaneSide proc
+    push ax                 ; save the registers we use
+    push dx
+    call TemplateAt         ; 1 step that way ...
+    cmp al, C_WALL
+    je lane_no              ; ... is not a road: no
+    neg dl                  ; 1 step the other way ...
+    neg dh
+    call TemplateAt
+    cmp al, C_WALL
+    jne lane_no             ; ... is a road too: a wider road, no
+    neg dl                  ; 2 steps the first way ...
+    neg dh
+    shl dl, 1
+    shl dh, 1
+    call TemplateAt
+    cmp al, C_WALL
+    jne lane_no             ; ... is a road: a third lane, no
+    stc                     ; CF = 1: exactly two lanes
+    jmp lane_done
+lane_no:
+    clc                     ; CF = 0
+lane_done:
+    pop dx                  ; restore in reverse order (POP keeps the flags)
+    pop ax
+    ret
+LaneSide endp
+
+; ------------------------------------------------------------------------------
+; WallLook
+;   Purpose : the picture of a building cell. A block is drawn as a roof row
+;             (its top row) with a front wall with windows in the row below.
+;   Input   : BL = x, BH = y, SI = map index of the cell,
+;             CL = colour set of the current block (0 or COLOUR_SET)
+;   Output  : AL = picture number, AH = part (0..3),
+;             CL = colour set (switched at a new block)
+;   Calls   : TemplateAt
+;   Steps   : 1. part: 0 = left edge (no building on the left), 3 = right
+;                edge (none on the right), else a middle part: 1 or 2,
+;                taking turns with x (2 = air conditioner / door)
+;             2. a building above: a front wall = the roof picture above + 8
+;             3. otherwise a roof: a left edge starts a new block, so the
+;                colour set switches (brick <-> sand); picture =
+;                LOOK_ROOF + colour set + part
+; ------------------------------------------------------------------------------
+WallLook proc
+    push dx                 ; save the registers we use (AX, CL are results)
+    push di
+
+    ; ---- 1. which part of the block ----
+    mov dx, 00FFh           ; the cell on the left
+    call TemplateAt
+    mov ah, 0               ; part 0 = left edge
+    cmp al, C_WALL
+    jne wl_part
+    mov dx, 0001h           ; the cell on the right
+    call TemplateAt
+    mov ah, 3               ; part 3 = right edge
+    cmp al, C_WALL
+    jne wl_part
+    mov ah, bl              ; a middle part: x AND 1 = 0 or 1 ...
+    and ah, 1
+    inc ah                  ; ... + 1 = part 1 or 2
+wl_part:
+
+    ; ---- 2. a building above: this is the front wall ----
+    cmp bh, 0
+    je wl_roof              ; the top row has nothing above it
+    mov di, si              ; DI = index of the cell above (y - 1)
+    sub di, MAP_W
+    cmp cityTemplate[di], C_WALL
+    jne wl_roof             ; nothing built above: the roof row
+    mov al, cellLook[di]    ; the picture above ...
+    cmp al, LOOK_WALL
+    jae wl_done             ; ... a wall already (a tall block): the same again
+    add al, LOOK_WALL_OFS   ; ... a roof: its wall, same part and colours
+    jmp wl_done
+
+    ; ---- 3. the roof row ----
+wl_roof:
+    cmp ah, 0
+    jne wl_roofPic          ; a left edge starts a new block:
+    xor cl, COLOUR_SET      ;   switch the colour set (0 <-> 4)
+wl_roofPic:
+    mov al, LOOK_ROOF       ; picture = LOOK_ROOF + colour set + part
+    add al, cl
+    add al, ah
+wl_done:
+    pop di                  ; restore in reverse order
+    pop dx
+    ret
+WallLook endp
+
+; ------------------------------------------------------------------------------
+; TemplateAt
+;   Purpose : what the city plan (cityTemplate) has next to cell BL,BH
+;   Input   : BL = x, BH = y, DL = dx, DH = dy (signed: 0FFh = -1)
+;   Output  : AL = the code at x + dx, y + dy; C_WALL outside the city
+;             (all other registers kept)
+;   Calls   : CellIndex
+;   Note    : x - 1 at the left edge gives 255 (0FFh), so one UNSIGNED
+;             compare "x >= 20" catches both edges at once
+; ------------------------------------------------------------------------------
+TemplateAt proc
+    push bx                 ; save the registers we use
+    push si
+    add bl, dl              ; BL,BH = the neighbour cell
+    add bh, dh
+    mov al, C_WALL          ; outside the city counts as a building
+    cmp bl, MAP_W
+    jae tpl_done            ; x outside 0..19
+    cmp bh, MAP_H
+    jae tpl_done            ; y outside 0..19
+    call CellIndex          ; SI = y * 20 + x
+    mov al, cityTemplate[si]
+tpl_done:
+    pop si                  ; restore in reverse order
+    pop bx
+    ret
+TemplateAt endp
 
 ; ------------------------------------------------------------------------------
 ; DrawGameScreen
@@ -353,16 +594,18 @@ DrawLegend proc
     call PrintStr
 
     ; ---- row 1: passenger, target ----
+    ; (every symbol comes from the same tables the map uses, so the
+    ;  legend shows the VGA pictures too when there is a VGA card)
     inc dh
     mov dl, LABEL_COL       ; left item
-    mov al, SYM_PERSON      ; smiley + blank
-    mov cl, ' '
+    mov al, personCh1       ; a waiting passenger
+    mov cl, personCh2
     mov ah, A_PERSON
     mov si, offset lgPassenger
     call LegendItem
     mov dl, LEGEND_COL2     ; right item
-    mov al, SYM_TARGET1     ; "> <"
-    mov cl, SYM_TARGET2
+    mov al, targetCh1       ; the drop-off target
+    mov cl, targetCh2
     mov ah, A_DEST
     mov si, offset lgTarget
     call LegendItem
@@ -370,39 +613,39 @@ DrawLegend proc
     ; ---- row 2: traffic, tree ----
     inc dh
     mov dl, LABEL_COL
-    mov al, SYM_CAR         ; two small squares
-    mov cl, SYM_CAR
+    mov al, carCh1[DIR_RIGHT]   ; a traffic car facing right
+    mov cl, carCh2[DIR_RIGHT]
     mov ah, A_CAR_LEGEND
     mov si, offset lgTraffic
     call LegendItem
     mov dl, LEGEND_COL2
-    mov al, SYM_TREE        ; club symbol
-    mov cl, ' '
-    mov ah, A_TREE
+    mov al, tileCh1[C_TREE]     ; a tree
+    mov cl, tileCh2[C_TREE]
+    mov ah, tileAttr[C_TREE]
     mov si, offset lgTree
     call LegendItem
 
     ; ---- row 3: bonus, fuel ----
     inc dh
     mov dl, LABEL_COL
-    mov al, '$'             ; bonus cash
-    mov cl, ' '
-    mov ah, A_BONUS
+    mov al, tileCh1[C_BONUS]    ; bonus cash
+    mov cl, tileCh2[C_BONUS]
+    mov ah, tileAttr[C_BONUS]
     mov si, offset lgBonus
     call LegendItem
     mov dl, LEGEND_COL2
-    mov al, 'F'             ; fuel station
-    mov cl, ' '
-    mov ah, A_FUEL
+    mov al, tileCh1[C_FUEL]     ; fuel station
+    mov cl, tileCh2[C_FUEL]
+    mov ah, tileAttr[C_FUEL]
     mov si, offset lgFuel
     call LegendItem
 
     ; ---- row 4: building, your cab ----
     inc dh
     mov dl, LABEL_COL
-    mov al, SYM_SHADE       ; shaded block = building
-    mov cl, SYM_SHADE
-    mov ah, A_BUILDING
+    mov al, tileCh1[C_WALL]     ; a building
+    mov cl, tileCh2[C_WALL]
+    mov ah, tileAttr[C_WALL]
     mov si, offset lgBuilding
     call LegendItem
     mov dl, LEGEND_COL2
@@ -456,6 +699,8 @@ LegendItem endp
 ;   Calls   : CalcVidOfs, DrawEntities
 ;   How     : two nested loops, y = 0..19 (rows) and x = 0..19 (columns).
 ;             SI walks through cityMap at the same time (index 0..399).
+;             Road and building cells take their picture number from
+;             cellLook, the others (tree, $, fuel) use their tile code.
 ;             Every tile = 2 STOSW (2 characters with their colour).
 ; ------------------------------------------------------------------------------
 DrawBoard proc
@@ -478,6 +723,10 @@ brd_row:
     mov bl, 0               ; BL = x
 brd_col:
     mov al, cityMap[si]     ; AL = tile code of this cell
+    cmp al, C_WALL          ; road (0) or building (1)?
+    ja brd_tile             ; no: tree, $ or fuel, drawn by its code
+    mov al, cellLook[si]    ; yes: the picture BuildLooks chose for this cell
+brd_tile:
     push si                 ; SI is needed as table index for a moment
     mov ah, 0
     mov si, ax              ; SI = tile code
@@ -519,14 +768,15 @@ DrawEntities proc
     push bx
     push cx
     push si
+    push di
 
     ; ---- the active player's target (only while carrying someone) ----
     cmp carrying, 0
     je de_target2           ; nobody in the cab: no target
     mov bl, dstX            ; BL,BH = the target cell
     mov bh, dstY
-    mov al, SYM_TARGET1     ; "> <"
-    mov cl, SYM_TARGET2
+    mov al, targetCh1       ; the target symbol
+    mov cl, targetCh2
     mov ah, destAttr        ; the player's target colour
     call TargetAttr         ; blinking colour
     call DrawCellAt
@@ -540,8 +790,8 @@ de_target2:
     je de_people            ; the other cab is empty
     mov bl, [si+PO_DSTX]    ; its target cell
     mov bh, [si+PO_DSTY]
-    mov al, SYM_TARGET1
-    mov cl, SYM_TARGET2
+    mov al, targetCh1
+    mov cl, targetCh2
     mov ah, [si+PO_DATTR]   ; its target colour
     call TargetAttr
     call DrawCellAt
@@ -556,8 +806,8 @@ de_paLoop:
     je de_paNext            ; empty slot
     mov bl, paX[si]         ; where this passenger stands
     mov bh, paY[si]
-    mov al, SYM_PERSON      ; smiley + blank
-    mov cl, ' '
+    mov al, personCh1       ; the passenger symbol
+    mov cl, personCh2
     mov ah, A_PERSON
     call DrawCellAt
 de_paNext:
@@ -574,8 +824,11 @@ de_carLoop:
     jae de_taxi             ; all cars drawn
     mov bl, npcX[si]        ; where this car is
     mov bh, npcY[si]
-    mov al, SYM_CAR         ; two small squares
-    mov cl, SYM_CAR
+    mov al, npcDir[si]      ; DI = its direction = index into the car tables
+    mov ah, 0
+    mov di, ax
+    mov al, carCh1[di]      ; the car facing the way it drives
+    mov cl, carCh2[di]
     mov ah, npcColor[si]    ; every car has its own colour
     call DrawCellAt
     inc si                  ; the next car
@@ -588,7 +841,8 @@ de_taxi:
     jne de_done
     call DrawOtherTaxi      ; duel: the other cab too
 de_done:
-    pop si                  ; restore in reverse order
+    pop di                  ; restore in reverse order
+    pop si
     pop cx
     pop bx
     pop ax
@@ -611,10 +865,15 @@ RedrawCell proc
     push bx
     push cx
     push si
+    push di
 
     ; ---- 1. the map tile ----
     call CellIndex          ; SI = index of the cell
     mov al, cityMap[si]     ; AL = tile code
+    cmp al, C_WALL          ; road (0) or building (1)?
+    ja rc_tile              ; no: tree, $ or fuel, drawn by its code
+    mov al, cellLook[si]    ; yes: its own picture (lane line, roof, wall)
+rc_tile:
     mov ah, 0
     mov si, ax              ; SI = tile code = table index
     mov al, tileCh1[si]     ; left character of this tile
@@ -629,8 +888,8 @@ RedrawCell proc
     jne rc_target2
     cmp bh, dstY
     jne rc_target2
-    mov al, SYM_TARGET1     ; yes: draw "> <"
-    mov cl, SYM_TARGET2
+    mov al, targetCh1       ; yes: draw the target symbol
+    mov cl, targetCh2
     mov ah, destAttr
     call TargetAttr         ; in its blinking colour
     call DrawCellAt
@@ -644,8 +903,8 @@ rc_target2:
     jne rc_people
     cmp bh, [si+PO_DSTY]
     jne rc_people
-    mov al, SYM_TARGET1
-    mov cl, SYM_TARGET2
+    mov al, targetCh1
+    mov cl, targetCh2
     mov ah, [si+PO_DATTR]
     call TargetAttr
     call DrawCellAt
@@ -662,8 +921,8 @@ rc_paLoop:
     jne rc_paNext
     cmp bh, paY[si]
     jne rc_paNext
-    mov al, SYM_PERSON      ; yes: draw the smiley
-    mov cl, ' '
+    mov al, personCh1       ; yes: draw the passenger
+    mov cl, personCh2
     mov ah, A_PERSON
     call DrawCellAt
 rc_paNext:
@@ -682,8 +941,11 @@ rc_carLoop:
     jne rc_carNext
     cmp bh, npcY[si]
     jne rc_carNext
-    mov al, SYM_CAR         ; yes: draw it
-    mov cl, SYM_CAR
+    mov al, npcDir[si]      ; yes: DI = its direction ...
+    mov ah, 0
+    mov di, ax
+    mov al, carCh1[di]      ; ... so it faces the way it drives
+    mov cl, carCh2[di]
     mov ah, npcColor[si]
     call DrawCellAt
 rc_carNext:
@@ -707,7 +969,8 @@ rc_taxi2:
     jne rc_done
     call DrawOtherTaxi      ; yes: draw it on top
 rc_done:
-    pop si                  ; restore in reverse order
+    pop di                  ; restore in reverse order
+    pop si
     pop cx
     pop bx
     pop ax

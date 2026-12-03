@@ -28,7 +28,7 @@ Drive a cab through a 20 × 20 city. Pick up passengers, drop them at the green 
   - **Red:** tree -2, car -3.
 - **Three difficulty levels** that change the number of trees and traffic cars and how fast the traffic moves.
 - **Traffic AI:** cars drive along the roads, turn at random and steer around obstacles.
-- **Fuel system:** every move burns fuel. Refill at the **F** stations or the shift ends.
+- **Fuel system:** every move burns fuel. Refill at the fuel pumps (`F` in emu8086) or the shift ends.
 - **Levels:** every 3 drop-offs bring more traffic and faster drivers.
 - **Fast-delivery tip:** drop a passenger within 20 s of picking them up for +5.
 - **Target compass** that shows how far the drop-off is, for example `11 W  8 S`.
@@ -47,7 +47,13 @@ Drive a cab through a 20 × 20 city. Pick up passengers, drop them at the green 
 | M | sound on / off | sound on / off |
 | ESC | end the shift | end the duel |
 
-In DOSBox and in the browser, the cab is a small taxi picture: a side view with a roof sign, checker stripe and wheels, plus a front and a back view. In emu8086, which has no VGA font support, it falls back to a checker band with an arrow (`▒►`) that points the way it is driving.
+In DOSBox and in the browser, the city is drawn with the game's own pixel art:
+- buildings with a flat roof and a brick or sand front wall with windows and doors
+- lane lines on the two-lane roads
+- cabs and traffic cars that face the way they drive (side view when driving left or right, back or front view when driving up or down); the cab has a roof sign and a checker band
+- leafy trees, gold `$` coins, fuel pumps, passengers waving for a cab, and a pin on the drop-off target
+
+In emu8086, which has no VGA font support, the game falls back to plain characters: the cab is a checker band with an arrow (`▒►`) that points the way it is driving, a car is `■■`, a passenger `☻`, a tree `♣` and a fuel station `F`.
 
 Each target blinks. In single player it is green. In a duel each target has the colour of its own cab, yellow or red, and the side panel shows each player's target symbol next to the direction to it.
 
@@ -103,14 +109,15 @@ The script joins `src/RUSHHOUR.asm` and its `.inc` files, converts them to FASM 
 |---|---|
 | **Video** | Writes straight into text-mode video memory at `B800:0000`. Each character is 2 bytes, `[ASCII][colour]`, at offset `(row × 80 + col) × 2`. Blinking is turned off (`INT 10h / AX=1003h`) to allow 16 background colours. |
 | **Rendering** | The full city is drawn once. After that, only the cells that change are repainted (`RedrawCell`): the cell a car leaves and the cell it enters. Moving entities are drawn on top of the map tiles. |
-| **Map** | A 400-byte array (`y × 20 + x`). Tile codes 0–4 are road, building, tree, bonus and fuel. Each code indexes three look-up tables: first character, second character and colour. |
+| **Map** | A 400-byte array (`y × 20 + x`). Tile codes 0–4 are road, building, tree, bonus and fuel. Each code indexes three look-up tables: first character, second character and colour. Road and building cells use a picture number from `cellLook` instead. `BuildLooks` fills it once at start-up by checking each cell's neighbours: a lane line where exactly two lanes run side by side, and for buildings the left, middle and right parts, with the top row as the roof and the row below as the front wall. |
 | **Game loop** | Each frame runs the clock, then the waiting keys (`INT 16h / AH=01h`, without waiting), then traffic every N frames, then redraw, then the rules check, then a 40 ms wait (`INT 15h / AH=86h`). |
 | **Clock** | `INT 21h / AH=2Ch` gives the real-time seconds. A game second is counted when that value changes, and pause time is skipped. |
 | **Random numbers** | A linear congruential generator, `seed = seed × 25173 + 13849`, seeded from the BIOS tick counter (`INT 1Ah`). |
 | **Hall of Fame** | A sorted insert into parallel arrays. The whole 141-byte table is saved and loaded with DOS file functions (`3Ch`, `3Dh`, `3Fh`, `40h`, `3Eh`). |
 | **Two players** | Everything about one cab (position, fuel, score, passenger, target, name) is a 32-byte block. The game code always works on the *active* block. In a duel, `SelectPlayer` switches players by copying the active block into its save slot and loading the other one (`REP MOVSB`). Drawing and collisions read the inactive player straight from its slot (`[si+PO_X]` …). |
 | **Keyboard** | Each frame handles every waiting key, up to 4, so two players on one keyboard both get their turn. |
-| **Taxi pictures** | On a VGA card (detected by its BIOS signature `55h AAh` at `C000:0000`), characters `D0h`–`D7h` are redrawn as taxi pictures with `INT 10h / AX=1100h` (load user font, 16 bytes per character). Each picture is two characters wide. Without VGA, as in emu8086, the normal characters are used. |
+| **Game pictures** | On a VGA card (detected by its BIOS signature `55h AAh` at `C000:0000`), the 39 characters `80h`–`A6h`, which the game never prints, are redrawn as pixel art with `INT 10h / AX=1100h` (load user font, 16 bytes per character). Most pictures are two characters wide, which is one 16 × 16 map cell. The game then copies the new character codes over its character tables, so the same drawing code shows the pictures. Without VGA, as in emu8086, the normal characters are used. |
+| **Colours** | Also on VGA only, `INT 10h / AX=1002h` points colour *i* at colour register *i*, and `AX=1012h` loads 16 tuned RGB colours: asphalt grey, taxi yellow, and the unused colours 5 and 6 become brick and sand for the buildings. Setting the video mode at exit restores the normal colours. |
 | **Blinking targets** | `INT 21h / AH=2Ch` also returns hundredths of a second. When the half second changes, only the target cells are repainted in their other colour. |
 | **Sound** | Programs PIT channel 2 (ports `42h`/`43h`) and switches the PC speaker on through port `61h`. |
 | **Own interrupt** | At start-up the game saves entry `60h` of the interrupt vector table (`0000:0180h`) and writes the address of its own handler there. `PutChar` then draws every character with `INT 60h`; the handler ends with `IRET`. `SetIntVector` gets its parameters **on the stack** (`[bp+4]`…`[bp+8]`, `RET 6`). The old vector is written back before the game exits. |
@@ -151,9 +158,9 @@ vercel.json          Vercel settings (serves the web/ folder)
 | File | What is inside |
 |---|---|
 | `constants.inc` | every `EQU`: map size, screen layout, tile codes, game rules, keys, colours |
-| `data.inc` | the city map, look-up tables, the taxi font, the player blocks, traffic, passengers, clock, hall of fame |
+| `data.inc` | the city map, look-up tables, the VGA pictures and colours, the player blocks, traffic, passengers, clock, hall of fame |
 | `text.inc` | all text the game shows: title art, menus, labels, messages, help |
-| `screen.inc` | low-level output to video memory: characters, strings, numbers, boxes, the VGA taxi font |
+| `screen.inc` | low-level output to video memory: characters, strings, numbers, boxes, the VGA pictures and colours |
 | `vectors.inc` | our own interrupt `INT 60h`: install, handler, restore (interrupt vector table) |
 | `menus.inc` | title screen, single-player and duel setup, name input, help, hall of fame screen |
 | `session.inc` | play → save score → report → play again, the end-of-game and duel reports |
@@ -161,7 +168,7 @@ vercel.json          Vercel settings (serves the web/ folder)
 | `logic.inc` | driving, crashes, pick-up and drop-off, levels, messages |
 | `world.inc` | the city: what is in a cell, traffic movement, spawning passengers, cars and cash |
 | `players.inc` | two-player support: switching the active player block |
-| `render.inc` | drawing the game screen, the map, cabs, cars, passengers and blinking targets |
+| `render.inc` | choosing the picture of each road and building cell, drawing the game screen, the map, cabs, cars, passengers and blinking targets |
 | `hud.inc` | the side panel (score, time, fuel gauge, target compass, messages) and the game-over box |
 | `scores.inc` | the hall of fame: sorted insert, loading and saving `RHSCORES.DAT` |
 | `utils.inc` | random numbers, keyboard helpers, PC speaker sound |

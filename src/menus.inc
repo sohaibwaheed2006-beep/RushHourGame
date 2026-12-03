@@ -163,11 +163,12 @@ DrawBanner proc
     mov al, taxiCh2[1]      ; right half of the cab
     call PutChar
     mov dl, 50
-    mov al, SYM_CAR         ; a blue traffic car
+    mov al, carCh1[DIR_LEFT]    ; a blue traffic car coming the other way
     mov ah, A_BANNER_CAR
     call PutChar
     inc dl
-    call PutChar            ; (a car is 2 of the same character)
+    mov al, carCh2[DIR_LEFT]    ; right half of the car
+    call PutChar
     pop si                  ; restore in reverse order
     pop dx
     pop cx

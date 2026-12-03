@@ -112,7 +112,7 @@ txtKeysP2    db  "ARROWS move ENTER pick/drop", 0
 ; ---- messages in the side panel (max 30 characters) ----------------------------------
 msgBonus     db  " BONUS CASH!  +10", 0
 msgFuel      db  " TANK FULL - FUEL REFILLED", 0
-msgLowFuel   db  " LOW FUEL! FIND AN F STATION", 0
+msgLowFuel   db  " LOW FUEL! FIND A FUEL PUMP", 0
 msgHitTree   db  " CRASH! YOU HIT A TREE", 0
 msgHitCar    db  " CRASH! YOU HIT A CAR", 0
 msgHitPerson db  " OUCH! PEDESTRIAN HIT  -5", 0
@@ -176,7 +176,7 @@ helpText     db  "#GOAL", 0
              db  "  Pedestrian -5   Yellow cab: tree -4 car -2   Red cab: tree -2 car -3", 0
              db  " ", 0
              db  "#RULES", 0
-             db  "  Every move burns fuel. Drive over an F station to refill.", 0
+             db  "  Every move burns fuel. Drive over a fuel pump to refill.", 0
              db  "  Every 3 drop-offs = level up: more and faster traffic.", 0
              db  "  The shift ends when time runs out, fuel is empty or score < 0.", 0
              db  "  Endless mode has no clock, but a single crash ends the shift.", 0

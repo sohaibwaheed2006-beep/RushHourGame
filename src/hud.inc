@@ -204,11 +204,11 @@ pv_text:
     call PrintStr
     jmp pv_done
 pv_compass:
-    mov al, SYM_TARGET1     ; this player's own target symbol ...
+    mov al, targetCh1       ; this player's own target symbol ...
     mov ah, destAttr
     call PutChar
     inc dl
-    mov al, SYM_TARGET2
+    mov al, targetCh2
     call PutChar
     inc dl
     mov al, ' '             ; one blank

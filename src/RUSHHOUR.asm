@@ -36,7 +36,7 @@
 ;
 ;   HOW THE PROGRAM FLOWS
 ;     main
-;       start-up : InitScreen, InstallGameInt, SeedRandom, LoadScores
+;       start-up : InitScreen, BuildLooks, InstallGameInt, SeedRandom, LoadScores
 ;       loop     : MainMenu returns a key, then
 ;                    [1] NewGameSetup -> PlaySession     [4] CycleDifficulty
 ;                    [2] DuelSetup    -> PlaySession     [5] ShowHelp
@@ -74,7 +74,9 @@
 ;     MUL ........................ screen.inc   CalcVidOfs, world.inc CellIndex
 ;     DIV ........................ screen.inc   PrintNum, logic.inc CheckLevelUp
 ;     Carry flag as a result ..... players.inc  NearOther     (STC / CLC)
-;     VGA font (taxi picture) .... screen.inc   LoadTaxiFont  (INT 10h, AX = 1100h)
+;     VGA font (game pictures) ... screen.inc   LoadGameFont  (INT 10h, AX = 1100h)
+;     VGA colours (palette) ...... screen.inc   SetGamePalette (INT 10h, AX = 1002h, 1012h)
+;     Neighbour rules (2D map) ... render.inc   BuildLooks, LaneSide, WallLook
 ;
 ;   CONVENTIONS  (the same in every file)
 ;     - Screen position : DH = row (0..24), DL = column (0..79)
@@ -113,7 +115,7 @@ include text.inc
 ;             until the player chooses [6] Exit
 ;   Input   : none
 ;   Output  : none (ends the program)
-;   Calls   : InitScreen, InstallGameInt, SeedRandom, LoadScores, SelectPlayer,
+;   Calls   : InitScreen, BuildLooks, InstallGameInt, SeedRandom, LoadScores, SelectPlayer,
 ;             MainMenu, NewGameSetup, DuelSetup, PlaySession, ShowLeaderboard,
 ;             CycleDifficulty, ShowHelp, RemoveGameInt
 ; ------------------------------------------------------------------------------
@@ -125,7 +127,8 @@ main proc
     cld                     ; direction flag = 0: string instructions go forward
 
     ; ---- 2. start-up ----
-    call InitScreen         ; 80x25 colour text mode, hidden cursor
+    call InitScreen         ; 80x25 colour text mode, hidden cursor, VGA pictures
+    call BuildLooks         ; the picture of every road and building cell
     call InstallGameInt     ; our own interrupt 60h draws the characters
     call SeedRandom         ; random numbers start from the BIOS clock
     call LoadScores         ; hall of fame from RHSCORES.DAT

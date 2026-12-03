@@ -21,6 +21,9 @@
 ;                      8 dark grey  9 light blue  A light green  B light cyan
 ;                      C light red  D pink        E yellow       F white
 ;      (Background colours 8..F only work because InitScreen turns blinking off.)
+;      On a VGA card LoadGameFont tunes all 16 colours (gamePalette in
+;      data.inc): 8 becomes asphalt grey, and the unused 5 and 6 become the
+;      brick and sand colours of the buildings.
 ;
 ;  GROUPS IN THIS FILE (in this order)
 ;    video + interrupt, city grid, screen layout, cell codes, directions,
@@ -82,6 +85,21 @@ C_FUEL          equ 4               ; F fuel station    -> full tank
 C_CAR           equ 5               ; traffic car, or the other cab in a duel -> crash
 C_PERSON        equ 6               ; waiting passenger -> crash if you drive into one
 C_TAXI          equ 7               ; the active cab itself
+TILE_CODES      equ 5               ; codes 0..4 have an entry in the tile tables
+
+; ---- picture numbers of road and building cells (cellLook, see BuildLooks) -------
+; 0..4 are the tile codes themselves. The pictures from 5 on are only used
+; on a VGA card. A building block is drawn as a roof row with a front wall
+; below it. Every row has 4 parts: 0 left edge, 1 middle, 2 middle with an
+; air conditioner (roof) or a door (wall), 3 right edge.
+LOOK_LANE_B     equ 5               ; road with a lane line along the bottom
+LOOK_LANE_T     equ 6               ;   ... along the top
+LOOK_LANE_R     equ 7               ;   ... along the right side
+LOOK_LANE_L     equ 8               ;   ... along the left side
+LOOK_ROOF       equ 9               ; 9..16: roofs, 4 parts x 2 colour sets
+LOOK_WALL       equ 17              ; 17..24: the front walls below them
+LOOK_WALL_OFS   equ 8               ; wall picture = roof picture + 8
+COLOUR_SET      equ 4               ; the second colour set starts 4 pictures later
 
 ; ---- directions (index into dirDX, dirDY and the taxi picture tables) ------------
 DIR_UP          equ 0               ; dirDX = 0,  dirDY = -1
@@ -219,6 +237,34 @@ SEP_LEFT        equ 0C7h            ; panel separator (PanelSeparator): joint on
 SEP_RIGHT       equ 0B6h            ;   joint on the right border
 SEP_LINE        equ 0C4h            ;   thin horizontal line
 
+; ---- our own pictures on a VGA card (LoadGameFont, gameFont in data.inc) ----------
+; LoadGameFont redraws characters 80h..A6h (accented letters the game never
+; prints) as 8 x 16 pixel pictures. Most pictures are 2 characters wide
+; (16 x 16 pixels, one map cell): the left half has the code below, the right
+; half the next code (+1).
+FONT_FIRST      equ 80h             ; first character we redraw
+FONT_COUNT      equ 39              ; characters 80h..A6h
+VGA_CHARS       equ 20              ; bytes in the block taxiCh1 .. targetCh2 (data.inc)
+CH_CAB          equ 80h             ; 80h..87h the cab: up, right, down, left (2 each)
+CH_CAR          equ 88h             ; 88h..8Fh a traffic car, the same order
+CH_TREE         equ 90h             ; tree
+CH_COIN         equ 92h             ; $ bonus coin
+CH_PUMP         equ 94h             ; fuel pump
+CH_PERSON       equ 96h             ; passenger waving for a cab
+CH_TARGET       equ 98h             ; drop-off marker
+CH_LANE_B       equ 9Ah             ; lane line along the bottom (1 character)
+CH_LANE_T       equ 9Bh             ;   ... along the top
+CH_LANE_R       equ 9Ch             ;   ... along the right side
+CH_LANE_L       equ 9Dh             ;   ... along the left side
+CH_ROOF_L       equ 9Eh             ; flat roof: left edge
+CH_ROOF_M       equ 9Fh             ;   middle
+CH_ROOF_R       equ 0A0h            ;   right edge
+CH_ROOF_AC      equ 0A1h            ;   with an air conditioner (2 characters)
+CH_WALL_L       equ 0A3h            ; front wall with windows: left edge
+CH_WALL_M       equ 0A4h            ;   middle
+CH_WALL_R       equ 0A5h            ;   right edge
+CH_WALL_DOOR    equ 0A6h            ;   with a door
+
 ; ---- colours (background * 16 + text colour, see the table at the top) -----------
 A_SCREEN        equ 07h             ; light grey on black: normal screen
 A_TITLEBAR      equ 1Fh             ; white on blue
@@ -256,3 +302,8 @@ A_SPRITE_RED    equ 8Ch             ; light red taxi picture on the grey road
 A_TAXI_YELLOW   equ 0E0h            ; text-mode cab: black on yellow
 A_TAXI_RED      equ 0CFh            ; text-mode cab: white on light red
 A_CAR_LEGEND    equ 89h             ; light blue on grey: car in the legend
+A_PUMP          equ 8Ch             ; VGA: light red fuel pump on the road
+A_LANE          equ 87h             ; VGA: light grey lane line on the road
+A_ROOF          equ 78h             ; VGA: dark grey lines on a light grey roof
+A_WALL_BRICK    equ 51h             ; VGA: dark blue windows on a brick wall (colour 5)
+A_WALL_SAND     equ 61h             ; VGA: dark blue windows on a sand wall (colour 6)

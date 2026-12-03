@@ -21,7 +21,8 @@
 ;
 ;  PROCEDURES
 ;    InitScreen     80x25 colour text mode, 16 background colours, no cursor
-;    LoadTaxiFont   on a VGA card: characters D0h..D7h become taxi pictures
+;    LoadGameFont   on a VGA card: characters 80h..A6h become game pictures
+;    SetGamePalette on a VGA card: our own 16 colours
 ;    ClearScreen    fills all 80 x 25 cells with blanks in colour BL
 ;    CalcVidOfs     DH = row, DL = col  ->  DI = (row * 80 + col) * 2
 ;    PutChar        character AL in colour AH at DH,DL (through our INT 60h)
@@ -39,10 +40,10 @@
 ; ------------------------------------------------------------------------------
 ; InitScreen
 ;   Purpose : prepare the screen: 80x25 colour text mode, 16 background
-;             colours, hidden cursor, taxi pictures (on a VGA card)
+;             colours, hidden cursor, game pictures and colours (on a VGA card)
 ;   Input   : none
 ;   Output  : none (all registers kept)
-;   Calls   : LoadTaxiFont
+;   Calls   : LoadGameFont
 ; ------------------------------------------------------------------------------
 InitScreen proc
     push ax                 ; save the registers we use
@@ -57,7 +58,7 @@ InitScreen proc
     mov ah, 01h             ; INT 10h, AH = 01h: set the cursor shape
     mov cx, 2607h           ;   bit 5 of CH set = cursor invisible
     int 10h
-    call LoadTaxiFont       ; taxi pictures, if there is a VGA card
+    call LoadGameFont       ; pictures and colours, if there is a VGA card
 
     pop cx                  ; restore the registers (reverse order)
     pop bx
@@ -66,20 +67,23 @@ InitScreen proc
 InitScreen endp
 
 ; ------------------------------------------------------------------------------
-; LoadTaxiFont
-;   Purpose : on a VGA card, redraw characters D0h..D7h as 4 taxi pictures
-;             (each picture is 2 characters wide) and let the cab use them
+; LoadGameFont
+;   Purpose : on a VGA card, give the game its own pictures and colours:
+;             characters 80h..A6h become cabs, cars, trees, coins, fuel
+;             pumps, passengers, targets, lane lines, roofs and walls
 ;   Input   : none
-;   Output  : none (all registers kept). On VGA it changes taxiCh1,
-;             taxiCh2, cabAttr1 and cabAttr2.
+;   Output  : none (all registers kept). On VGA: vgaOn = 1, and the blocks
+;             taxiCh1 .. targetCh2 and tileCh1 / tileCh2 / tileAttr (entries
+;             0..4), cabAttr1 and cabAttr2 now use the new pictures.
+;   Calls   : SetGamePalette
 ;   How     : a VGA card has its own BIOS at C000:0000, which starts with
 ;             the bytes 55h AAh. emu8086 has no VGA BIOS there, so in
-;             emu8086 the cab stays a checker band + an arrow.
+;             emu8086 everything keeps its plain character look.
 ;   Note    : a character on the screen is drawn from a FONT: 16 rows of 8
-;             pixels (16 bytes, one bit = one pixel). We replace 8 unused
-;             characters with our own pixel pictures of a taxi.
+;             pixels (16 bytes, one bit = one pixel). We replace 39
+;             characters the game never prints with our own pixel pictures.
 ; ------------------------------------------------------------------------------
-LoadTaxiFont proc
+LoadGameFont proc
     push ax                 ; save the registers we use
     push bx
     push cx
@@ -94,28 +98,44 @@ LoadTaxiFont proc
     mov es, ax
     xor bx, bx              ; BX = 0
     cmp word ptr es:[bx], 0AA55h    ; bytes 55h AAh (a word is stored low byte first)
-    jne ltf_done            ; no VGA BIOS: keep the text-character cab
+    je lgf_vga
+    jmp lgf_done            ; no VGA BIOS: keep the plain characters
+lgf_vga:
+    mov vgaOn, 1            ; remember it (BuildLooks needs to know)
 
-    ; ---- 2. load our 8 characters into the VGA font ----
+    ; ---- 2. load our 39 characters into the VGA font ----
     mov ax, ds
-    mov es, ax              ; ES:BP = our 8 pictures (taxiFont)
-    mov bp, offset taxiFont
+    mov es, ax              ; ES:BP = our pictures (gameFont)
+    mov bp, offset gameFont
     mov ax, 1100h           ; INT 10h, AX = 1100h: load user font characters
     mov bh, 16              ;   16 bytes (pixel lines) per character
     mov bl, 0               ;   font block 0
-    mov cx, 8               ;   8 characters ...
-    mov dx, 0D0h            ;   ... starting at character D0h
+    mov cx, FONT_COUNT      ;   39 characters ...
+    mov dx, FONT_FIRST      ;   ... starting at character 80h
     int 10h
+    call SetGamePalette     ; our 16 colours (ES = DS here)
 
-    ; ---- 3. the cab now uses those characters and colours ----
-    mov si, offset fontCh1  ; copy fontCh1 + fontCh2 (8 bytes) ...
-    mov di, offset taxiCh1  ; ... over taxiCh1 + taxiCh2
-    mov cx, 8               ; CX = 8 bytes
+    ; ---- 3. cabs, cars, passengers and targets use the pictures ----
+    mov si, offset vgaChars ; copy the 20 VGA characters ...
+    mov di, offset taxiCh1  ; ... over the block taxiCh1 .. targetCh2
+    mov cx, VGA_CHARS
     rep movsb               ; copy CX bytes from DS:SI to ES:DI
     mov cabAttr1, A_SPRITE_YELLOW   ; colours that suit the pictures
     mov cabAttr2, A_SPRITE_RED
 
-ltf_done:
+    ; ---- 4. so do the tiles 0..4 (road, building, tree, bonus, fuel) ----
+    mov si, offset vgaTileCh1   ; 3 tables of 5 bytes, one after the other:
+    mov di, offset tileCh1      ; SI simply runs on from one to the next
+    mov cx, TILE_CODES
+    rep movsb
+    mov di, offset tileCh2
+    mov cx, TILE_CODES
+    rep movsb
+    mov di, offset tileAttr
+    mov cx, TILE_CODES
+    rep movsb
+
+lgf_done:
     pop es                  ; restore the registers (reverse order)
     pop bp
     pop di
@@ -125,7 +145,40 @@ ltf_done:
     pop bx
     pop ax
     ret
-LoadTaxiFont endp
+LoadGameFont endp
+
+; ------------------------------------------------------------------------------
+; SetGamePalette
+;   Purpose : VGA only: change the 16 colours of the text screen to our own
+;             (asphalt grey, brick, sand, leaf green, taxi yellow ...)
+;   Input   : ES = DS (the tables palRegs and gamePalette)
+;   Output  : none (all registers kept)
+;   How     : a colour number (0..15) goes through a PALETTE REGISTER to a
+;             COLOUR REGISTER that holds its red, green and blue (0..63).
+;             1. AX = 1002h: palette register i -> colour register i
+;             2. AX = 1012h: load colour registers 0..15 from gamePalette
+;             Setting the video mode again (at exit) brings the normal
+;             colours back.
+; ------------------------------------------------------------------------------
+SetGamePalette proc
+    push ax                 ; save the registers we use
+    push bx
+    push cx
+    push dx
+    mov ax, 1002h           ; INT 10h, AX = 1002h: set all palette registers
+    mov dx, offset palRegs  ;   ES:DX = 16 registers + the border colour
+    int 10h
+    mov ax, 1012h           ; INT 10h, AX = 1012h: set a block of colour registers
+    mov bx, 0               ;   from register 0 ...
+    mov cx, 16              ;   ... 16 registers
+    mov dx, offset gamePalette  ; ES:DX = 16 x (red, green, blue)
+    int 10h
+    pop dx                  ; restore in reverse order
+    pop cx
+    pop bx
+    pop ax
+    ret
+SetGamePalette endp
 
 ; ------------------------------------------------------------------------------
 ; ClearScreen
